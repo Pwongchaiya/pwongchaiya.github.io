@@ -1,0 +1,9 @@
+/* Placeholder values. Hallmark sets the final colours and fonts (ASSETS.md section 1). */
+:root {
+  --bg: #12161c;          /* dark slate */
+  --text: #eef0f2;        /* off-white */
+  --accent: #e0a458;      /* one accent only */
+  --warm-light: #ffb870;  /* oyster only */
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --dur: 0.8s;            /* nothing moves faster */
+}

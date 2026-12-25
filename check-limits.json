@@ -1,0 +1,18 @@
+{
+  "checks": {
+    "selftest": { "max": 0 },
+    "build": { "max": 0 },
+    "lint": { "max": 0 },
+    "preview": { "min": 200, "max": 200 },
+    "lighthouse-performance": { "min": 90 },
+    "lighthouse-accessibility": { "min": 95 },
+    "lighthouse-best-practices": { "min": 95 },
+    "lighthouse-seo": { "min": 90 },
+    "text-first": { "min": 1 },
+    "screenshots": { "min": 2 },
+    "keyboard": { "min": 0, "max": 0 },
+    "contrast": { "min": 4.5 },
+    "privacy": { "min": 0, "max": 0 },
+    "metadata": { "min": 0, "max": 0 }
+  }
+}
