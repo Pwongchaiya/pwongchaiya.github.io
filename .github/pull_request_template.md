@@ -1,9 +1,12 @@
-<!-- No Co-Authored-By line, no "Generated with" line and no agent credit in this body. -->
+<!-- No Co-Authored-By line, no "Generated with" line and no model name in this body. The Agent line below names a role only. -->
+<!-- sdlc v1 agent:<role> session:<id> kind:pr ref:#<N> head:<sha> ts:<iso> -->
 
 ## Summary
 - <One bullet per change. Say what changed and why.>
 
 Closes #<issue number>
+
+Agent: <role>
 
 ## Touches
 - <Each file or folder this PR changes. CI compares this list with the diff.>
@@ -16,7 +19,7 @@ Closes #<issue number>
 | <name> | <value> | <value> |
 
 ## Checks
-- [ ] `npm run check` prints every CHECK line as PASS and exits 0
+- [ ] CI checks pass: build, lint, Closes #N, Touches
 - [ ] <Other test you ran. Paste the command and its result.>
 
 ## Known gaps

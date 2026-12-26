@@ -1,0 +1,85 @@
+# Sections follow Diataxis: Why (explanation), Steps (how-to), Facts (reference).
+name: Bug
+description: Something that works wrong. The bug fixer takes it only when Size = S.
+title: '[bug] '
+labels:
+- type:bug
+body:
+- type: markdown
+  attributes:
+    value: '## Why
+
+      Reasons and context only. No steps.'
+- type: textarea
+  id: observed
+  attributes:
+    label: 'Why: What happens'
+    description: Say what you see. Add the exact error text if there is one.
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: 'Why: What should happen'
+  validations:
+    required: true
+- type: markdown
+  attributes:
+    value: '## Steps
+
+      Numbered actions only. No reasons.'
+- type: textarea
+  id: repro
+  attributes:
+    label: 'Steps: Reproduce'
+    description: These steps become the failing test (D-45).
+    placeholder: 1. <step>
+  validations:
+    required: true
+- type: markdown
+  attributes:
+    value: '## Facts
+
+      Things to check or look up. No opinion.'
+- type: textarea
+  id: success-test
+  attributes:
+    label: 'Facts: Success test'
+    description: The failing test passes. Add any other check.
+    placeholder: '- [ ] <A check an agent can run or a person can see>'
+  validations:
+    required: true
+- type: textarea
+  id: limits
+  attributes:
+    label: 'Facts: Limits'
+    description: What must not change.
+  validations:
+    required: true
+- type: textarea
+  id: touches
+  attributes:
+    label: 'Facts: Touches'
+    description: One file or folder per line. More than 3 files or one shared file means the bug fixer returns it to the PM.
+    placeholder: '- src/example.ts'
+  validations:
+    required: true
+- type: dropdown
+  id: size
+  attributes:
+    label: 'Facts: Size'
+    options:
+    - XS
+    - S
+    - M
+    - L
+    description: The bug fixer takes Size = S only.
+  validations:
+    required: true
+- type: textarea
+  id: blocked-by
+  attributes:
+    label: 'Facts: Blocked by'
+    description: Link each blocking issue. Write "None" if there is none.
+  validations:
+    required: false
