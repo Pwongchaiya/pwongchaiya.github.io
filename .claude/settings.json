@@ -1,6 +1,18 @@
 {
+  "env": {
+    "BOT_GIT_EMAIL": "373673726+pwongchaiya-agent@users.noreply.github.com"
+  },
   "hooks": {
     "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/agent_git_guard.py\""
+          }
+        ]
+      },
       {
         "matcher": "Bash",
         "hooks": [
