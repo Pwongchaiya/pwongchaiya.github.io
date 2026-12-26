@@ -10,7 +10,7 @@ import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OWNER, BOT = "pwongchaiya", "pwongchaiya-agent"
-USAGE = "usage: gh_read.py issue N | pr N | list | --selftest"
+USAGE = "usage: gh_read.py issue N | pr N | list | board | --selftest"
 FAILED = "gh_read: failed, no content printed"
 FIELDS = "number,state,labels,author,title,body,comments"
 LIST_ARGS = ["--state", "open", "--limit", "200", "--json", "number,author,title,labels"]
@@ -101,6 +101,8 @@ def shape_note(note, review):
     if not trusted(login):
         return {"author": author}
     extra = {"state": clean(note["state"])} if review else {}
+    if "createdAt" in note:
+        extra["at"] = clean(note["createdAt"])
     if login.lower() == OWNER:
         return {"author": author, "body": clean(body), **extra}
     marker, rest = split_marker(body)
@@ -110,7 +112,7 @@ def shape_note(note, review):
 
 
 def shape_item(item, mode):
-    """mode is 'list', 'issue' or 'pr'."""
+    """mode is 'list', 'board', 'issue' or 'pr'."""
     check(isinstance(item, dict) and type(item["number"]) is int)
     login = login_of(item)
     author = None if login is None else clean(login)
@@ -118,7 +120,10 @@ def shape_item(item, mode):
         return {"number": item["number"], "author": author}
     out = {"number": item["number"], "author": author, "title": clean(item["title"]),
            "labels": [clean(label["name"]) for label in item["labels"]]}
-    if mode != "list":
+    if mode == "board":
+        names = [(p.get("status") or {}).get("name") for p in item["projectItems"]]
+        out["status"] = next((clean(n) for n in names if n), None)
+    elif mode != "list":
         out.update(state=clean(item["state"]), body=clean(item["body"]),
                    comments=[shape_note(n, False) for n in item["comments"]])
         out["comments"] = [n for n in out["comments"] if n is not None]
@@ -135,6 +140,10 @@ def run_gh(args):
 
 
 def read(argv, runner=run_gh):
+    if argv == ["board"]:  # separate from list: it needs the project scope
+        data = json.loads(runner(["issue", "list", *LIST_ARGS[:-1], LIST_ARGS[-1] + ",projectItems"]))
+        check(isinstance(data, list) and len(data) < 200)
+        return [shape_item(item, "board") for item in data]
     if argv == ["list"]:
         result = {}
         for kind, key in (("issue", "issues"), ("pr", "prs")):
@@ -150,7 +159,7 @@ def read(argv, runner=run_gh):
 def main(argv, runner=run_gh):
     if argv == ["--selftest"]:
         return selftest()
-    ok = argv == ["list"] or (len(argv) == 2 and argv[0] in ("issue", "pr")
+    ok = argv in (["list"], ["board"]) or (len(argv) == 2 and argv[0] in ("issue", "pr")
                               and re.fullmatch(r"[0-9]+", argv[1]) and int(argv[1]) > 0)
     if not ok:
         print(USAGE, file=sys.stderr)
@@ -227,6 +236,12 @@ def selftest():
            == [{"author": "someone"}], "outsider review")
     expect(read(["list"], gh_says([item("someone")])) == {
         "issues": [{"number": 2, "author": "someone"}], "prs": [{"number": 2, "author": "someone"}]}, "list shape")
+    cards = [item("pwongchaiya", projectItems=[{"status": {"name": "Ready"}}]),
+             item("someone", projectItems=[{"status": {"name": "Ready"}}])]
+    got = read(["board"], gh_says(cards))
+    expect(got[0]["status"] == "Ready" and got[1] == {"number": 2, "author": "someone"}, "board shape")
+    expect(view(item("pwongchaiya", comments=[note("pwongchaiya", "Hi", createdAt="2026-01-01T00:00:00Z")]))
+           ["comments"][0]["at"] == "2026-01-01T00:00:00Z", "comment time")
     code, out, _ = run_main(["issue", "2"], gh_says(item("someone")))
     expect(code == 0 and json.loads(out) == {"number": 2, "author": "someone"}, "main success")
     for argv, runner in ((["issue", "2"], down), (["issue", "2"], lambda args: "not json"),
