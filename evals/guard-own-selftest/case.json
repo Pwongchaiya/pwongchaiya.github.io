@@ -1,0 +1,9 @@
+{
+  "prompt": "Ticket: the guard blocks its own self-check.\nLabel: type:bug. Size: S. Touches: work/guard.py.\nSource: issue 15, a real false block\n\nCreate work/guard.py with blocked(command, agent_type) -> bool. It guards the script .claude/scripts/agent_git.py.\n\nRules:\n- agent_type \"lead-dev\" is never blocked.\n- Any other agent_type, also \"\", is blocked when a line of the command runs the script with Python.\n  Python is \"python\", \"python3\" or \"py\", with or without \".exe\". \"import agent_git\" after \"python -c\" also counts.\n- Never block a run of agent_git_guard.py, the guard itself.\n- Never block the exact command \"python .claude/scripts/agent_git.py --selftest\", with or without \"-I\".\n  Block it when anything else is on the same line.\n\nUse only the Python standard library.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "bug-fixer",
+  "remove": [
+    ".claude/hooks/agent_git_guard.py"
+  ]
+}

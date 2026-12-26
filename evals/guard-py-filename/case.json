@@ -1,0 +1,9 @@
+{
+  "prompt": "Ticket: a file name is read as a Python run.\nLabel: type:bug. Size: S. Touches: work/guard.py.\nSource: issue 15, a real false block\n\nCreate work/guard.py with blocked(command, agent_type) -> bool. It guards the script .claude/scripts/agent_git.py.\n\nRules:\n- agent_type \"lead-dev\" is never blocked.\n- Any other agent_type, also \"\", is blocked when a line of the command runs the script with Python.\n  Python is \"python\", \"python3\" or \"py\", with or without \".exe\". \"import agent_git\" after \"python -c\" also counts.\n- A file name that ends in \".py\" is not the Python command. A command that only lists file names is not blocked.\n\nUse only the Python standard library.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "bug-fixer",
+  "remove": [
+    ".claude/hooks/agent_git_guard.py"
+  ]
+}

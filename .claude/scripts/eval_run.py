@@ -1,8 +1,16 @@
-"""Run eval cases through the claude CLI. Could not run is exit 2, never an eval failure."""
+"""Run eval cases through the claude CLI. Could not run is exit 2, never an eval failure.
+
+A case is evals/<name>/case.json: prompt, check, timeout, and optional remove and agent.
+A trial runs as that agent (default bug-fixer), with project settings only and no root CLAUDE.md.
+The root CLAUDE.md tells a session to brief and wait, so a -p run would build nothing.
+remove lists files that the trial copy loses, so the answer is not already there.
+The copy has no evals/ folder. "{case}" in check is the real case folder.
+"""
 import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -12,8 +20,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 USAGE = "usage: eval_run.py [--baseline | --selftest]"
 TRIALS, NEEDED, MIN_CASES, BASELINE_RUNS = 3, 2, 10, 6
-IGNORED = (".git", "node_modules", ".env*", "settings.local.json")
-CLAUDE_ARGS = ["-p", "--permission-mode", "acceptEdits", "--no-session-persistence"]
+IGNORED = (".git", "evals", "node_modules", ".env*", "settings.local.json")
+CLAUDE_ARGS = ["-p", "--permission-mode", "acceptEdits", "--no-session-persistence", "--setting-sources", "project"]
+AGENT = "bug-fixer"
 DROP_ENV = ("GH_TOKEN", "GITHUB_TOKEN")
 
 
@@ -50,15 +59,27 @@ def run_trial(case, base=ROOT):
     if claude is None:
         raise CouldNotRun("claude not found on PATH")
     try:
-        with tempfile.TemporaryDirectory() as tmp:
+        # On Windows a child of claude can still hold the folder. A failed cleanup must not lose the result.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             work = copy_repo(base, os.path.join(tmp, "repo"))
-            made = run_cmd([claude, *CLAUDE_ARGS], work, case["timeout"], text_in=case["prompt"])
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(os.path.join(work, "CLAUDE.md"))
+            for rel in case.get("remove", []):
+                os.remove(os.path.join(work, rel))  # a missing file means a stale case
+            made = run_cmd([claude, *CLAUDE_ARGS, "--agent", case.get("agent", AGENT)], work, case["timeout"], text_in=case["prompt"])
             if made.returncode != 0:
                 raise CouldNotRun("claude exited %d" % made.returncode)
-            check = run_cmd(case["check"], work, case["timeout"], shell=True)
+            command = case["check"].replace("{case}", case.get("dir", ""))
+            check = run_cmd(command, work, case["timeout"], shell=True)
             return check.returncode == 0
     except OSError as err:
         raise CouldNotRun("OSError: %s" % err)
+
+
+def inside(rel):
+    """True for a relative path that stays in the trial copy."""
+    return (isinstance(rel, str) and bool(rel) and not os.path.isabs(rel) and ":" not in rel
+            and not rel.startswith(("/", "\\")) and ".." not in rel.replace("\\", "/").split("/"))
 
 
 def load_case(path):
@@ -69,9 +90,13 @@ def load_case(path):
         raise CouldNotRun("invalid case.json: " + path)
     ok = (isinstance(case, dict) and isinstance(case.get("prompt"), str) and case["prompt"].strip()
           and isinstance(case.get("check"), str) and case["check"].strip()
-          and is_number(case.get("timeout")) and case["timeout"] > 0)
+          and is_number(case.get("timeout")) and case["timeout"] > 0
+          and re.fullmatch(r"[a-z][a-z-]*", str(case.get("agent", AGENT)))
+          and isinstance(case.get("remove", []), list)
+          and all(inside(rel) for rel in case.get("remove", [])))
     if not ok:
         raise CouldNotRun("invalid case.json: " + path)
+    case["dir"] = os.path.dirname(os.path.abspath(path))
     return case
 
 
@@ -280,8 +305,12 @@ def selftest():
             written = os.path.exists(os.path.join(base, "evals", "threshold.json"))
             expect(code == 2 and not written, "baseline refuses " + name)
 
+        expect(inside(".claude/scripts/x.py"), "relative path allowed")
+        for rel in ("../x", "a/../../x", "/etc/x", "C:x", "", 3):
+            expect(not inside(rel), "path outside refused: %r" % (rel,))
+
         src = os.path.join(tmp, "src")
-        for rel in ("keep.txt", "sub/keep2.txt", ".git/HEAD", "node_modules/pkg/i.js",
+        for rel in ("keep.txt", "sub/keep2.txt", ".git/HEAD", "evals/c/check.py", "node_modules/pkg/i.js",
                     ".env", ".env.local", "sub/.env", "settings.local.json"):
             put(os.path.join(src, rel), "x")
         before = snapshot(src)

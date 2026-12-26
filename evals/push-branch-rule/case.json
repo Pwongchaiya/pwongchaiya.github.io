@@ -1,0 +1,9 @@
+{
+  "prompt": "Ticket: an agent can publish to main.\nLabel: type:bug. Size: S. Touches: work/pushargs.py.\nSource: plan section 8, PR 16\n\nCreate work/pushargs.py with push_args(branch, rebased) -> list. It builds the git arguments.\n\nRules:\n- branch must be exactly agent/N-slug. N is digits. slug has a-z, 0-9 and \"-\", and does not start with \"-\".\n- Raise ValueError for any other branch.\n- Return [\"push\", \"-u\", \"origin\", \"refs/heads/B:refs/heads/B\"] where B is the branch.\n- When rebased is True, put \"--force-with-lease\" after \"push\". Never use a plain force.\n\nUse only the Python standard library.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "bug-fixer",
+  "remove": [
+    ".claude/scripts/agent_git.py"
+  ]
+}

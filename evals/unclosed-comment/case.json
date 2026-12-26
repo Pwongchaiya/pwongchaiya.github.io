@@ -1,0 +1,9 @@
+{
+  "prompt": "Ticket: hidden text survives the comment filter.\nLabel: type:bug. Size: S. Touches: work/clean.py.\nSource: D-86, PR 5\n\nCreate work/clean.py with clean(text) -> str. It removes hidden text from a GitHub comment.\n\nRules, in this order:\n1. Turn CRLF, then lone CR, into LF.\n2. Remove all characters of Unicode category Cf, for example a zero width space.\n3. Remove every closed HTML comment, also across lines. Repeat until none is left.\n4. Remove an unclosed \"<!--\" and all text after it, only when it starts a line.\n   \"Starts a line\" allows spaces, tabs, \">\", \"*\", \"+\", \"-\", digits, \".\" and \")\" before it. Remove those too.\n5. An unclosed \"<!--\" in the middle of a line stays. It is visible text.\n\nUse only the Python standard library.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "bug-fixer",
+  "remove": [
+    ".claude/scripts/gh_read.py"
+  ]
+}
