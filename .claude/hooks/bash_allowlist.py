@@ -1,8 +1,12 @@
-"""PreToolUse hook for the worker and checker agents. Blocks (exit 2) any Bash command not on the allowlist.
+"""PreToolUse hook for agents with a Bash limit. Blocks (exit 2) any Bash command not on the allowlist.
 
 Usage in an agent file hook: python bash_allowlist.py worker   (or: checker)
 worker:  npm run build, npm run lint, npm run check, git status, git diff
 checker: npm run check
+bug-fixer: same as worker
+devops:  git status, git diff, gh_read.py
+pm:      same as devops, plus gh_post.py create, edit, comment (quoted heredoc for the JSON)
+devops also: gh_post.py verdict
 npm commands take no arguments. git takes plain arguments, but never --output or --ext-diff.
 Any shell operator, redirect, substitution or newline blocks the command.
 Best effort (guardrails): an allowed script can still run anything it contains.
@@ -16,7 +20,15 @@ import sys
 ALLOW = {
     "worker": ["npm run build", "npm run lint", "npm run check", "git status", "git diff"],
     "checker": ["npm run check"],
+    "devops": ["git status", "git diff"],
+    "pm": ["git status", "git diff"],
 }
+ALLOW["bug-fixer"] = ALLOW["worker"]
+GH_READ = re.compile(r"^python \.claude/scripts/gh_read\.py (list|(issue|pr) \d+)$")
+GH_READ_ROLES = ("devops", "pm")
+POSTS = {"pm": ("create", "edit", "comment"), "devops": ("verdict",)}
+# a quoted delimiter means bash expands nothing in the body
+GH_POST = re.compile(r"^python \.claude/scripts/gh_post\.py (create|(?:edit|comment|verdict) \d+) <<'EOF'\n([^\r]*)\nEOF$")
 OPERATORS = re.compile(r"[;&|<>`$(){}\n\r\\]")
 GIT_ARGS = re.compile(r"^[\w@./:=,~^-]*$")
 GIT_BAD = ("--output", "--ext-diff")
@@ -39,8 +51,13 @@ def allowed(command: str, role: str, project: str = "") -> bool:
         cmd = m.group(4).strip()  # agents add `cd <project> &&` on their own. Only the exact project dir passes
     if cmd.startswith("rtk "):
         cmd = cmd[4:]
+    post = GH_POST.match(cmd)
+    if post:
+        return post.group(1).split()[0] in POSTS.get(role, ()) and "EOF" not in post.group(2).split("\n")  # an early EOF would run the rest
     if OPERATORS.search(cmd):
         return False
+    if role in GH_READ_ROLES and GH_READ.match(cmd):
+        return True
     for prefix in ALLOW[role]:
         if cmd == prefix:
             return True
@@ -83,6 +100,23 @@ def selftest() -> None:
         assert allowed(c, "checker"), f"checker should allow: {c!r}"
     for c in no_checker:
         assert not allowed(c, "checker"), f"checker should block: {c!r}"
+    read = "python .claude/scripts/gh_read.py"
+    for c in [f"{read} list", f"{read} issue 8", f"{read} pr 10", "git status"]:
+        assert allowed(c, "devops"), f"devops should allow: {c!r}"
+    for c in [f"{read} issue", f"{read} pr 1; ls", f"{read} list --x", "npm run build", "gh issue list"]:
+        assert not allowed(c, "devops"), f"devops should block: {c!r}"
+    assert allowed("npm run build", "bug-fixer") and not allowed(f"{read} list", "bug-fixer"), "bug-fixer case"
+    assert not allowed("git commit -m x", "bug-fixer"), "bug-fixer must not commit"
+    post = "python .claude/scripts/gh_post.py"
+    ok = f"{post} comment 8 <<'EOF'\n{{\"body\": \"a; $(x) `y`\"}}\nEOF"
+    assert allowed(ok, "pm") and allowed(f"{read} list", "pm"), "pm should post and read"
+    assert not allowed(ok, "devops"), "only pm may comment"
+    verdict = f"{post} verdict 10 <<'EOF'\n{{}}\nEOF"
+    assert allowed(verdict, "devops") and not allowed(verdict, "pm") and not allowed(verdict, "bug-fixer"), "verdict is devops only"
+    for c in [f"{post} comment 8 <<EOF\n$(id)\nEOF", f"{post} comment 8 <<'EOF'\n{{}}\nEOF\nrm x\nEOF",
+              f"{post} comment 8 <<'EOF'\n{{}}\nEOF\nls", f"{post} close 8 <<'EOF'\n{{}}\nEOF",
+              f"{post} comment 8; ls", "gh issue create"]:
+        assert not allowed(c, "pm"), f"pm should block: {c!r}"
     print("bash_allowlist selftest: ok")
 
 
