@@ -1,1 +1,1 @@
-export const protectionTest = 1
+export const protectionTest: any = 1
