@@ -1,0 +1,78 @@
+# Sections follow Diataxis: Why (explanation), Steps (how-to), Facts (reference).
+name: Task
+description: Setup, tooling or cleanup work.
+title: '[task] '
+labels:
+- type:task
+body:
+- type: markdown
+  attributes:
+    value: '## Why
+
+      Reasons and context only. No steps.'
+- type: textarea
+  id: goal
+  attributes:
+    label: 'Why: Reason'
+    description: Why this task is needed.
+  validations:
+    required: true
+- type: markdown
+  attributes:
+    value: '## Steps
+
+      Numbered actions only. No reasons.'
+- type: textarea
+  id: steps
+  attributes:
+    label: 'Steps: Actions'
+    description: Only where the order matters. Leave empty if the builder can choose.
+    placeholder: 1. <step>
+  validations:
+    required: false
+- type: markdown
+  attributes:
+    value: '## Facts
+
+      Things to check or look up. No opinion.'
+- type: textarea
+  id: success-test
+  attributes:
+    label: 'Facts: Success test'
+    description: One check per line. Each check must pass or fail.
+    placeholder: '- [ ] <A check an agent can run or a person can see>'
+  validations:
+    required: true
+- type: textarea
+  id: limits
+  attributes:
+    label: 'Facts: Limits'
+    description: What must not change.
+  validations:
+    required: true
+- type: textarea
+  id: touches
+  attributes:
+    label: 'Facts: Touches'
+    description: One file or folder per line. CI compares the PR Touches list with the diff. A shared file means the ticket runs alone.
+    placeholder: '- src/example.ts'
+  validations:
+    required: true
+- type: dropdown
+  id: size
+  attributes:
+    label: 'Facts: Size'
+    options:
+    - XS
+    - S
+    - M
+    - L
+  validations:
+    required: true
+- type: textarea
+  id: blocked-by
+  attributes:
+    label: 'Facts: Blocked by'
+    description: Link each blocking issue. Write "None" if there is none.
+  validations:
+    required: false

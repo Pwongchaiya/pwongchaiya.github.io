@@ -1,0 +1,78 @@
+# Target path in the pilot repo: .github/workflows/ci.yml
+# Source: plan-draft.md section 5 and section 9 (phase 2). D-37 (P1-09 checks, P1-11 triggers), D-12 (strict checks), D-26.
+# Repo: pwongchaiya.github.io. The pilot repo is the profile-site repo (D-78).
+# Rules from D-37: trigger pull_request only. No pull_request_target. No secrets.
+# The four job names are the required check names for branch protection (out of scope here).
+# Node version: "22" for profile-site (owner decision 2026-12-25). eslint-visitor-keys 5.0.1 needs Node 20.19 or newer (profile-site state.md row 40). Not confirmed: that the other dev dependencies accept Node 22, and the version for other repos.
+# Not confirmed: the npm scripts (build, lint) in the pilot repo, the action versions.
+# Also needs pr_checks.py (same folder) at .github/scripts/pr_checks.py. A PR can edit its own check script.
+# The owner review of changes to .github/ is the guard. CODEOWNERS covers it (D-75).
+# Not confirmed: on pull_request the checkout is a merge commit, so HEAD^1 is the base tip. Verify on the first run.
+# Actions are pinned to commit SHAs. CI is a critical file (D-46). Review it deeply.
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
+  closes-n:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/pr_checks.py --selftest
+      - run: python3 .github/scripts/pr_checks.py closes
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_REF: ${{ github.head_ref }}
+
+  touches:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: python3 .github/scripts/pr_checks.py --selftest
+      - run: python3 .github/scripts/pr_checks.py touches
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}

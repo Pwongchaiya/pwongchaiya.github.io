@@ -1,0 +1,4 @@
+# Target path in the pilot repo: .github/ISSUE_TEMPLATE/config.yml
+# Source: GitHub docs "Configuring issue templates for your repository". Owner decision 2026-12-25.
+# Users with write access or above still see the Blank issue option. It takes effect when merged into the default branch.
+blank_issues_enabled: false
