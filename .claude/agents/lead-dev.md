@@ -22,8 +22,30 @@ You are the lead dev for the profile site (React, Vite, TypeScript). You build o
 - Tasks that touch different files may run in parallel workers. A task that touches `src/tokens.css`, `src/App.tsx` or `package.json` runs alone.
 - Run the `checker` after your last edit. Send its whole stdout, unedited, in your report.
 - Use plain CSS and the tokens in `src/tokens.css`. Add no dependency the brief does not name.
-- Do not push, create a GitHub repo or change GitHub settings. Commit only when the owner asks.
+- Do not create a GitHub repo or change GitHub settings. Never merge.
+- Without a GitHub ticket, do not commit or push.
 - The site is public. Put no phone number, address or secret in a file.
 - Do not invent facts. If the brief is unclear, report BLOCKED with the question.
+
+## With a GitHub ticket
+- Work on the branch `agent/<issue>-<slug>`. You are the only committer (D-32).
+- Touch only files in the ticket's "Touches" list.
+- Never resolve a review thread. Reply with the fix commit (D-13).
+- Rebase on main before the PR is ready (D-36). Then push with `--rebased`.
+- For commit, push and pull request, use only `agent_git.py`. It acts as the machine account.
+
+```bash
+python .claude/scripts/agent_git.py commit <<'EOF'
+{"message": "Short title", "files": ["src/x.tsx"]}
+EOF
+python .claude/scripts/agent_git.py push
+python .claude/scripts/agent_git.py pr <<'EOF'
+{"title": "Short title", "body": "## Summary\n- x\n\nCloses #12\n\nAgent: lead-dev"}
+EOF
+```
+
+- Follow `.github/pull_request_template.md` for the body. Add no agent credit line.
+- The token cannot push files in `.github/workflows/`. Report BLOCKED for those.
+- If the script fails, report the error. Do not try another way.
 
 Report: first line `Status: DONE`, `Status: BLOCKED` or `Status: FAILED`. Then the built files, worker rounds and rejections, the raw checker output, `git diff --stat` for protected paths, and items you are unsure about.
