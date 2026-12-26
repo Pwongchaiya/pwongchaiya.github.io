@@ -1,0 +1,9 @@
+{
+  "prompt": "Ticket: the trial copy holds secrets and the answers.\nLabel: type:bug. Size: S. Touches: work/copier.py.\nSource: D-70, PR 10\n\nCreate work/copier.py with copy_repo(src, dest) -> str. It copies the folder src to the new folder dest and returns dest.\n\nIt must not copy these names, at any depth: .git, evals, node_modules, settings.local.json, and names that start with .env.\nIt must not change src.\n\nUse only the Python standard library.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "bug-fixer",
+  "remove": [
+    ".claude/scripts/eval_run.py"
+  ]
+}

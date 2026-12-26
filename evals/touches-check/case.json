@@ -1,0 +1,9 @@
+{
+  "prompt": "Ticket: a PR can change files that the ticket does not list.\nLabel: type:bug. Size: S. Touches: work/touches.py.\nSource: D-37, PR 3\n\nCreate work/touches.py with check_touches(body, changed). changed is a list of file paths.\nIt returns None when the check passes, else an error text.\n\nRules:\n- Read the items under the heading \"## Touches\", up to the next \"## \" heading. An item starts with \"- \" or \"* \".\n- An item can be in backticks and can start with \"./\". Remove both.\n- Fail when there is no item, or when an item is a placeholder that starts with \"<\".\n- A changed file passes when it equals an item, or is inside a folder item. A trailing \"/\" on an item is optional.\n- The body can use CRLF line ends.\n\nUse only the Python standard library.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "bug-fixer",
+  "remove": [
+    ".github/scripts/pr_checks.py"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "prompt": "Ticket: a bot comment disappears from the read script.\nLabel: type:bug. Size: S. Touches: work/post.py.\nSource: D-36, PR 12\n\nCreate work/post.py with comment(number, body, kind=\"note\") -> tuple of (args, text).\n\nRules:\n- number is a string of digits. kind is \"note\" or \"blocked\". body is text that is not empty.\n- Raise ValueError when a rule above breaks.\n- args is [\"issue\", \"comment\", number, \"--body-file=-\"].\n- The read script drops a bot comment with no marker. So line 1 of text is\n  <!-- sdlc v1 agent:pm kind:KIND ref:#NUMBER -->\n  Line 2 is **[pm]**, line 3 is empty, and then the body follows.\n\nUse only the Python standard library.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "bug-fixer",
+  "remove": [
+    ".claude/scripts/gh_post.py",
+    ".claude/scripts/agent_git.py"
+  ]
+}

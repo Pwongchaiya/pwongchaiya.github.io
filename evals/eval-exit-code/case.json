@@ -1,0 +1,9 @@
+{
+  "prompt": "Ticket: a run that could not run counts as a failed eval.\nLabel: type:bug. Size: S. Touches: work/exitcode.py.\nSource: D-60 and D-88, PR 10\n\nCreate work/exitcode.py with exit_code(passed, total, threshold) -> int. passed and total count eval cases.\n\nRules, in this order:\n- Return 2 (could not run) when total is 0 or threshold is None.\n- Return 2 when threshold is outside 0 to 1.\n- Return 0 (inconclusive) when total is less than 10.\n- Return 1 when passed divided by total is below threshold.\n- Return 0 in all other cases. A rate equal to the threshold passes.\n\nUse only the Python standard library.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "bug-fixer",
+  "remove": [
+    ".claude/scripts/eval_run.py"
+  ]
+}

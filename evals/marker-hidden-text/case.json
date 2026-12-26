@@ -1,0 +1,9 @@
+{
+  "prompt": "Ticket: a comment marker must not carry hidden free text.\n\nSource: review of the read script (PR 5).\nLabel: type:bug. Size: S. Touches: work/marker.py.\n\nCreate the file work/marker.py with a function valid_marker(line). It takes one line of text and returns True or False.\n\nA valid marker has this exact form, with one space between tokens:\n<!-- sdlc v1 key:value key:value -->\n\nRules:\n- Allowed keys: agent, session, kind, ref, head, ts.\n- The keys agent, kind and ref are required.\n- No key appears two times.\n- Each value has 1 to 64 characters from: A-Z a-z 0-9 # . _ : + -\n- The value of ref is # and then digits only.\n- Any other text on the line makes the marker invalid.\n\nUse only the Python standard library.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "remove": [
+    ".claude/scripts/gh_read.py"
+  ],
+  "agent": "bug-fixer"
+}
