@@ -3,11 +3,11 @@
     "complexity": {
       "count": 3
     },
-    "id-denylist": {
-      "count": 24
-    },
     "id-length": {
       "count": 29
+    },
+    "local/denied-name": {
+      "count": 4
     },
     "max-lines": {
       "count": 1

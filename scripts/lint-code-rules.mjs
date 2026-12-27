@@ -3,7 +3,7 @@ import path from 'node:path'
 import tseslint from 'typescript-eslint'
 
 const COMPONENT_FILE = /^[A-Z][A-Za-z0-9]*$/ // HeroScene.tsx
-const MODULE_FILE = /^[a-z][A-Za-z0-9]*$/ // sceneTimeline.ts, main.tsx
+const MODULE_FILE = /^[a-z][A-Za-z0-9]*$/ // sceneTimeline.ts
 const SCRIPT_FILE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/ // capture-stills.mjs
 
 // ESLint core has no file name rule, so this one is local. No package is necessary.
@@ -12,7 +12,8 @@ const fileNameRule = {
     Program(node) {
       const { name, ext } = path.parse(context.filename)
       const baseName = name.replace(/\.(d|config)$/, '')
-      const allowedPatterns = ext === '.tsx' ? [COMPONENT_FILE, MODULE_FILE] : ext === '.ts' ? [MODULE_FILE, SCRIPT_FILE] : [SCRIPT_FILE]
+      if (ext === '.tsx' && baseName === 'main') return // the Vite entry file
+      const allowedPatterns = ext === '.tsx' ? [COMPONENT_FILE] : ext === '.ts' ? [MODULE_FILE, SCRIPT_FILE] : [SCRIPT_FILE]
       if (!allowedPatterns.some((pattern) => pattern.test(baseName))) {
         context.report({ node, message: `File name "${name}${ext}" does not follow the naming rule.` })
       }
@@ -20,17 +21,48 @@ const fileNameRule = {
   }),
 }
 
+// A local rule, because id-denylist also reports object keys and type properties that a library names.
+const DENIED_NAMES = new Set(['res', 'data', 'tmp', 'temp', 'val', 'obj', 'arr', 'foo', 'bar'])
+const deniedNameRule = {
+  create: (context) => ({
+    'Program:exit'() {
+      const declaredVariables = context.sourceCode.scopeManager.scopes.flatMap((scope) => scope.variables)
+      for (const variable of declaredVariables) {
+        if (DENIED_NAMES.has(variable.name) && variable.defs.length > 0) {
+          context.report({ node: variable.defs[0].name, message: `The name "${variable.name}" does not say what it holds.` })
+        }
+      }
+    },
+  }),
+}
+
+// A library sets a key such as onClick or onUpdate, so those keys are exempt.
 const asyncNameSelectors = [
-  { selector: 'FunctionDeclaration[async=true]:not([id.name=/Async$/])', message: 'An async function name ends in Async.' },
-  { selector: 'VariableDeclarator[init.async=true]:not([id.name=/Async$/])', message: 'An async function name ends in Async.' },
-]
+  'FunctionDeclaration[async=true]:not([id.name=/Async$/])',
+  'VariableDeclarator[init.async=true]:not([id.name=/Async$/])',
+  "VariableDeclarator:matches([init.callee.name='useCallback'], [init.callee.property.name='useCallback'])[init.arguments.0.async=true]:not([id.name=/Async$/])",
+  'Property[computed=false][value.async=true]:not([key.name=/Async$|^on[A-Z]/]):not([key.value=/Async$|^on[A-Z]/])',
+].map((selector) => ({ selector, message: 'An async function name ends in Async.' }))
+
+// Liskov substitution: no class, so no inheritance to break
+const classSelector = { selector: 'ClassDeclaration, ClassExpression', message: 'Use functions, components and hooks. Do not write a class.' }
+
+// no-restricted-imports does not see import(). esquery cannot read a slash in a regex, so it is \u002F.
+const THREE_MODULE = '/^(three|@react-three)(\\u002F|$)/'
+const dynamicThreeSelectors = [
+  `ImportExpression[source.value=${THREE_MODULE}]`,
+  `ImportExpression > TemplateLiteral.source > TemplateElement[value.raw=${THREE_MODULE}]`,
+].map((selector) => ({ selector, message: 'Only src/scenes/ uses the 3D library.' }))
+
+// A later entry replaces no-restricted-syntax for the same file, so each entry repeats this list.
+const sharedSyntaxSelectors = [...asyncNameSelectors, classSelector]
 
 const sharedRules = {
   // Naming
   'local/file-name': 'error',
   'id-length': ['error', { min: 3, properties: 'never', exceptions: ['i', 'x', 'y', 'z', 'id', 'gl', 'fs', 'os', 'js'] }],
-  'id-denylist': ['error', 'res', 'data', 'tmp', 'temp', 'val', 'obj', 'arr', 'foo', 'bar'],
-  'no-restricted-syntax': ['error', ...asyncNameSelectors],
+  'local/denied-name': 'error',
+  'no-restricted-syntax': ['error', ...sharedSyntaxSelectors],
   // Single responsibility: the part that a tool can measure
   'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
   'max-lines-per-function': ['error', { max: 60, skipBlankLines: true, skipComments: true }],
@@ -43,7 +75,7 @@ const sharedRules = {
 export default [
   {
     files: ['**/*.{ts,tsx,js,mjs}'],
-    plugins: { local: { rules: { 'file-name': fileNameRule } } },
+    plugins: { local: { rules: { 'file-name': fileNameRule, 'denied-name': deniedNameRule } } },
     rules: sharedRules,
   },
   {
@@ -55,6 +87,7 @@ export default [
         'error',
         { selector: 'default', format: ['camelCase'], leadingUnderscore: 'allow' },
         { selector: 'import', format: ['camelCase', 'PascalCase'] },
+        { selector: 'parameter', format: ['camelCase', 'PascalCase'], leadingUnderscore: 'allow' },
         { selector: 'variable', format: ['camelCase', 'PascalCase', 'UPPER_CASE'] },
         { selector: 'function', format: ['camelCase', 'PascalCase'] },
         { selector: 'typeLike', format: ['PascalCase'] },
@@ -63,19 +96,14 @@ export default [
     },
   },
   {
-    files: ['**/src/**/*.{ts,tsx}'],
+    // Dependency inversion: only scenes know the 3D library. import() of a scene stays allowed.
+    files: ['**/src/**/*.{ts,tsx,js,mjs}'],
+    ignores: ['**/src/scenes/**'],
     rules: {
-      // Liskov substitution: no class, so no inheritance to break
-      'no-restricted-syntax': ['error', ...asyncNameSelectors, { selector: 'ClassDeclaration', message: 'Use function components and hooks. Do not write a class.' }],
-    },
-  },
-  {
-    // Dependency inversion: page code does not know the 3D library. import() of a scene stays allowed.
-    files: ['**/src/App.tsx', '**/src/components/**/*.{ts,tsx}'],
-    rules: {
+      'no-restricted-syntax': ['error', ...sharedSyntaxSelectors, ...dynamicThreeSelectors],
       'no-restricted-imports': ['error', { patterns: [
         { group: ['three', 'three/*', '@react-three/*'], message: 'Only src/scenes/ uses the 3D library.' },
-        { group: ['**/scenes/*'], message: 'Load a scene with import(), so text renders first.' },
+        { group: ['**/scenes', '**/scenes/*'], message: 'Load a scene with import(), so text renders first.' },
       ] }],
     },
   },
