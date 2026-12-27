@@ -3,7 +3,8 @@
 Protected: .claude/, .github/, package.json, package-lock.json.
 Best effort: a script can hide a path (guardrails, Bash writes to protected paths, item 2).
 Chains where every command is a known read are exempt, so reads do not prompt.
-Anything the hook cannot read as such a chain asks.
+Anything the hook cannot read as such a chain asks. So does a hook error.
+In a protected working folder, every command that is not a read asks.
 Self-check: python .claude/hooks/bash_protected.py --selftest
 """
 import json
@@ -13,7 +14,7 @@ import sys
 
 # A path counts only at a word start, so "pwongchaiya.github.io" does not match.
 PROTECTED = re.compile(
-    r"""(?:^|[\s"'=/\\;&|<>(`])(?:\.(?:claude|github)(?:[/\\]|(?=$|[\s"';&|<>)`]))|package(?:-lock)?\.json)""",
+    r"""(?:^|[\s"'=/\\;&|<>(`{,:])(?:\.(?:claude|github)(?:[/\\]|(?=$|[\s"';&|<>)`*?,}]))|package(?:-lock)?\.json)""",
     re.IGNORECASE,
 )
 # The shell syntax that a read may use. Text that matches nothing here asks:
@@ -23,7 +24,7 @@ TOKEN = re.compile(
     r"""|(?P<separator>[;&|\n])"""
     r"""|'[^']*'|"(?:\\[^\r\n]|[^"\\$`])*"|\\[^\r\n]|[ \t]+|[^'"\\$`#<>(){};&| \t\r\n]+"""
 )
-PLAIN_READERS = {"cd", "ls", "cat", "head", "tail", "grep", "wc"}
+PLAIN_READERS = {"ls", "cat", "head", "tail", "wc"}
 FIND_WRITE_ACTIONS = ("-delete", "-exec", "-ok", "-fprint", "-fls")
 
 
@@ -52,7 +53,10 @@ def is_read(words: list[str]) -> bool:
     name, arguments = words[0], words[1:]
     if name in PLAIN_READERS:
         return True
-    if name == "rg":
+    if name == "cd":
+        # A later command has no protected text, so entering a protected folder asks.
+        return not any(map(PROTECTED.search, arguments))
+    if name in ("grep", "rg"):  # rtk grep hands its options to rg
         return not any(argument.startswith(("--pre", "--hostname-bin")) for argument in arguments)
     if name == "find":
         return not any(argument.startswith(FIND_WRITE_ACTIONS) for argument in arguments)
@@ -70,11 +74,24 @@ def is_read(words: list[str]) -> bool:
     return words[:2] == ["python", ".claude/hooks/ste_check.py"]
 
 
-def needs_ask(command: str) -> bool:
-    if not PROTECTED.search(command):
+def needs_ask(command: str, cwd: str = "") -> bool:
+    if not (PROTECTED.search(command) or PROTECTED.search(cwd)):
         return False
     chain = split_chain(command)
-    return chain is None or not all(map(is_read, chain))
+    if chain is None or not all(map(is_read, chain)):
+        return True
+    # After a cd, the relative ste_check.py path can name another file.
+    has_cd = any("cd" in words[:2] for words in chain)
+    return has_cd and any("python" in words[:2] for words in chain)
+
+
+def decide_from_hook_input(raw_input: bytes) -> bool:
+    """Fail closed: input that the hook cannot handle asks."""
+    try:
+        hook_input = json.loads(raw_input.decode("utf-8"))
+        return needs_ask(hook_input["tool_input"]["command"], hook_input.get("cwd", ""))
+    except Exception:
+        return True
 
 
 def selftest() -> None:
@@ -119,6 +136,17 @@ def selftest() -> None:
         "cat .claude/a #'\nrm .claude/y\n#'",
         "cat .claude/a 'unclosed",
         "cat .claude/a \\\nb",
+        "cd .claude",
+        "cd .claude/hooks && ls",
+        'cd "C:/x/.github" && ls',
+        "rtk grep x .claude --pre=x",
+        "grep --hostname-bin=x y .claude",
+        "rm -rf {.claude,.github}",
+        "rm -rf {a,.claude}",
+        "rm -rf .claude*",
+        "rm -rf .github?",
+        "tar -C x:.claude",
+        "cd /tmp/x && python .claude/hooks/ste_check.py",
     ]
     skip = [
         "python .claude/hooks/ste_check.py --all",
@@ -144,6 +172,18 @@ def selftest() -> None:
         assert needs_ask(c), f"should ask: {c}"
     for c in skip:
         assert not needs_ask(c), f"should not ask: {c}"
+    for cwd in ("C:\\x\\.claude", "/c/x/.github/workflows"):
+        assert needs_ask("rm x", cwd), f"should ask in {cwd}"
+        assert not needs_ask("cat x | head", cwd), f"should not ask in {cwd}"
+    assert not needs_ask("rm x", "C:/x/pwongchaiya.github.io")
+
+    def encode_hook_input(command: str) -> bytes:
+        return json.dumps({"tool_input": {"command": command}}, ensure_ascii=False).encode("utf-8")
+
+    assert decide_from_hook_input(encode_hook_input("rm .claude/\u00e9\u201d"))
+    assert not decide_from_hook_input(encode_hook_input("cat .claude/\u00e9\u201d"))
+    for broken_input in (b"\xff", b"not json", b"{}", b'{"tool_input": {"command": 1}}'):
+        assert decide_from_hook_input(broken_input), f"should ask: {broken_input}"
     print("bash_protected selftest: ok")
 
 
@@ -151,15 +191,11 @@ def main() -> None:
     if "--selftest" in sys.argv:
         selftest()
         return
-    try:
-        command = json.load(sys.stdin).get("tool_input", {}).get("command", "")
-    except ValueError:
-        return  # ponytail: bad input -> no opinion, normal permission flow decides
-    if needs_ask(command):
+    if decide_from_hook_input(sys.stdin.buffer.read()):
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "ask",
-            "permissionDecisionReason": "Command names a protected path (.claude/, .github/, package.json). Owner approval needed.",
+            "permissionDecisionReason": "Command may write a protected path (.claude/, .github/, package.json). Owner approval needed.",
         }}))
 
 
