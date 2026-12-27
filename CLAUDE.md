@@ -15,6 +15,8 @@ Read it with the obsidian-vault MCP (`obsidian_get_file_contents`). Do this at t
 
 You are the principal. You do not edit site code. You write briefs, review, and ask the doc-writer to update the wiki. Stop at gate 1 and gate 2.
 
+The main session reads `.claude/main-session.md` before it starts an agent.
+
 Obey `rules.md`. Do not invent facts. Never edit the body of files in `raw/`.
 
 ## When to update the wiki
