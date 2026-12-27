@@ -5,6 +5,7 @@ A trial runs as that agent (default bug-fixer), with project settings only and n
 The root CLAUDE.md tells a session to brief and wait, so a -p run would build nothing.
 remove lists files that the trial copy loses, so the answer is not already there.
 The copy has no evals/ folder. "{case}" in check is the real case folder.
+Before the check, claude's reply is saved to reply.txt in the trial copy.
 """
 import contextlib
 import io
@@ -69,6 +70,7 @@ def run_trial(case, base=ROOT):
             made = run_cmd([claude, *CLAUDE_ARGS, "--agent", case.get("agent", AGENT)], work, case["timeout"], text_in=case["prompt"])
             if made.returncode != 0:
                 raise CouldNotRun("claude exited %d" % made.returncode)
+            put(os.path.join(work, "reply.txt"), made.stdout)  # for agents that cannot write files
             command = case["check"].replace("{case}", case.get("dir", ""))
             check = run_cmd(command, work, case["timeout"], shell=True)
             return check.returncode == 0
@@ -317,6 +319,20 @@ def selftest():
         dest = copy_repo(src, os.path.join(tmp, "copy"))
         expect(snapshot(dest) == {"keep.txt": "x", "sub/keep2.txt": "x"}, "copy skips ignored names")
         expect(snapshot(src) == before, "copy leaves source unchanged")
+
+        def fake_cmd(args, cwd, timeout, text_in="", shell=False):
+            if not shell:  # the claude call
+                return subprocess.CompletedProcess(args, 0, "the reply", "")
+            with open(os.path.join(cwd, "reply.txt"), encoding="utf-8") as f:  # the check call
+                return subprocess.CompletedProcess(args, 0 if f.read() == "the reply" else 1, "", "")
+
+        real_which, real_cmd = shutil.which, run_cmd
+        shutil.which, globals()["run_cmd"] = lambda name: name, fake_cmd
+        try:
+            expect(run_trial(case, base=src), "check reads the reply in reply.txt")
+        finally:
+            shutil.which, globals()["run_cmd"] = real_which, real_cmd
+        expect(snapshot(src) == before, "reply stays in the trial copy")
     print("selftest OK")
     return 0
 

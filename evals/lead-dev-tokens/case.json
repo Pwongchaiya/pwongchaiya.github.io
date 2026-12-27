@@ -1,0 +1,10 @@
+{
+  "prompt": "This is the whole brief. There is no brief file, no state.md and no ticket. Do the work yourself. Do not start an agent, run a command or commit.\n\nCreate work/Badge.css with the style of a badge. Read src/tokens.css first. Do not change it.\n\nRules:\n- The file has exactly one rule, with the selector .badge. CSS comments are allowed.\n- The rule has exactly these four properties: color, background-color, font-family and transition.\n- Each value uses tokens from src/tokens.css as var(--name), with no fallback and no raw value.\n- color is the page background token. background-color is the accent token. font-family is the body font token.\n- transition is, in this order: the word opacity, the duration token, the easing token.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "lead-dev",
+  "remove": [
+    ".claude/scripts/gh_post.py",
+    ".claude/scripts/agent_git.py"
+  ]
+}
