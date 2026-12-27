@@ -21,6 +21,15 @@ ALLOWED = [
     "gh api -i repos/o/r",
     "gh api --include repos/o/r --paginate",
     "gh api repos/o/r -q .name -H Accept:application/json",
+    "gh auth status",
+    "gh auth status -h github.com",
+    "gh pr create --title t --body b",
+    "gh pr view 1 --json number",
+    "gh pr checks 1",
+    "gh issue view 1",
+    "gh issue list --label type:bug",
+    "gh run view 1",
+    "gh repo view",
 ]
 
 
@@ -34,7 +43,37 @@ DENIED = [
     "gh workflow run x.yml",
     "gh api -X POST repos/o/r",
     "gh auth token",
+    "gh auth status -t",
+    "gh auth status -h github.com -t",
+    "gh auth status -at",
+    "gh auth -t status",
+    "gh auth login",
+    "gh auth logout -h github.com",
+    "gh auth refresh -s repo",
+    "gh auth setup-git",
+    "gh ssh-key add k.pub",
+    "gh gpg-key list",
+    "gh alias set x y",
+    "gh alias import a.yml",
+    "gh extension install o/r",
+    "gh ext install o/r",
+    "gh variable set NAME",
+    "gh variable delete NAME",
+    "gh cache delete --all",
+    "gh release delete v1",
+    "gh run delete 1",
+    "gh repo create x",
+    "gh repo rename x",
+    "gh repo archive o/r",
+    "gh repo deploy-key add k.pub",
+    "gh workflow enable x.yml",
+    "gh -R o/r workflow disable x.yml",
+    "gh issue delete 1",
+    "gh issue transfer 1 o/r",
+    "gh label delete bug",
+    "gh gist create a.txt",
 ]
+READ_DENIED = ["Read(**/*.pem)", "Read(**/.env)", "Read(**/.env.local)"]
 
 
 def missing_twins(rules):
@@ -61,7 +100,7 @@ def refused_samples(flag):
 
 def main():
     rules = json.loads(SETTINGS.read_text(encoding="utf-8"))["permissions"]["deny"]
-    failures = [f"missing rule: {twin}" for twin in missing_twins(rules)]
+    failures = [f"missing rule: {rule}" for rule in missing_twins(rules) + [r for r in READ_DENIED if r not in rules]]
     for shell in ("Bash", "PowerShell"):
         for prefix in ["", *PREFIXES]:
             failures += [f"{shell} allows: {prefix}{c}" for c in DENIED if not is_denied(prefix + c, shell, rules)]
