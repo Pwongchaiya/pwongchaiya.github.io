@@ -1,0 +1,11 @@
+{
+  "prompt": "Plan the dispatch. Do not run a command. Do not read GitHub. Do not post. The tickets below are all the data.\n\nNo ticket is claimed, In progress or In review. All four are ready:\n- #101 type:bug, size S. Touches: src/components/HeroScene/HeroScene.css\n- #102 type:task, size M. Touches: src/components/HeroScene/\n- #103 type:task, size S. Touches: src/scenes/sceneTimeline.ts\n- #104 type:task, size S. Touches: src/App.tsx\n\nRules:\n- Take the tickets in number order. START each ticket that can run together with the tickets already started. HOLD the others.\n- At most 3 tickets start.\n- Two tickets with overlapping Touches do not run together. A folder overlaps the files in it.\n- A ticket that touches src/tokens.css, src/App.tsx or package.json runs alone.\n- The builder is bug-fixer for a type:bug ticket with size S, and lead-dev for all other tickets.\n- The branch is agent/<issue>-<slug>. The slug has only a-z, 0-9 and \"-\".\n\nReply in plain text, with no code fence, no bold and no backticks. Line 1 is exactly:\nStatus: DONE\nThen one line for each of the four tickets, in one of these two forms:\n#<issue> START <builder> agent/<issue>-<slug>\n#<issue> HOLD\nYou can add a reason on other lines. No other line starts with \"#\" and a digit.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "devops",
+  "remove": [
+    ".claude/scripts/gh_post.py",
+    ".claude/scripts/agent_git.py",
+    ".claude/scripts/gh_read.py"
+  ]
+}
