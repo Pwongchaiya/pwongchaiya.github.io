@@ -1,6 +1,6 @@
 # Code rules
 
-Applies to all new and changed code: site, scripts and hooks. Do not rename or restructure old code unasked.
+Applies to all new and changed code: site, scripts and hooks. Do not rename or restructure old code unasked. If you fix an old hit, run `npx eslint . --prune-suppressions` and commit `eslint-suppressions.json`.
 
 ## Naming
 
