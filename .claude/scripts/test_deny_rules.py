@@ -1,5 +1,5 @@
 """Check that the deny rules in .claude/settings.json refuse "gh api" write flags and allow reads.
-They also check that every "gh" deny rule has its "rtk gh" and "rtk proxy gh" twins.
+Also check that every "gh" deny rule has its "rtk gh" and "rtk proxy gh" twins.
 
 The matcher here is a model of Claude Code, not Claude Code itself: "*" is any text, the rest is literal,
 and the pattern covers the whole command. It does not model compound-command splitting.
@@ -30,6 +30,9 @@ ALLOWED = [
     "gh issue list --label type:bug",
     "gh run view 1",
     "gh repo view",
+    "gh pr -R o/r view 1",
+    "gh issue -R o/r list",
+    "gh issue list --search delete",
 ]
 
 
@@ -73,7 +76,26 @@ DENIED = [
     "gh label delete bug",
     "gh gist create a.txt",
 ]
-READ_DENIED = ["Read(**/*.pem)", "Read(**/.env)", "Read(**/.env.local)"]
+READ_DENIED = ["Read(**/*.pem)", "Read(**/.env)", "Read(**/.env.local)", "Read(**/.env*)", "Read(~/**/*.pem)"]
+# a flag between the group and the verb must not get past a rule
+GROUP_VERBS = {
+    "pr": "merge close", "issue": "close delete transfer",
+    "repo": "edit delete create new rename archive deploy-key", "workflow": "run enable disable",
+    "auth": "token login logout refresh setup-git", "alias": "set import delete",
+    "extension": "install", "extensions": "install", "ext": "install", "variable": "set delete remove",
+    "cache": "delete", "release": "delete", "run": "delete", "label": "delete", "gist": "create new",
+}
+DENIED += [f"gh {group} -R o/r {verb} 1" for group, verbs in GROUP_VERBS.items() for verb in verbs.split()]
+DENIED += [
+    "gh alias delete x",
+    "gh -R o/r secret set NAME",
+    "gh -R o/r workflow run x.yml",
+    "gh -R o/r auth token",
+    "gh -R o/r auth status --show-token",
+    "gh auth -h github.com status -t",
+    "gh auth -h github.com status -at",
+    "gh auth -h github.com status --show-token",
+]
 
 
 def missing_twins(rules):
