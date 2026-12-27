@@ -9,13 +9,16 @@ pm:      same as devops, plus gh_post.py create, edit, comment (quoted heredoc f
 devops also: gh_post.py verdict
 npm commands take no arguments. git takes plain arguments, but never --output or --ext-diff.
 Any shell operator, redirect, substitution or newline blocks the command.
+One `cd <dir> &&` prefix passes when <dir> is the project folder or a worktree root that git lists for it.
 Best effort (guardrails): an allowed script can still run anything it contains.
 Self-check: python .claude/hooks/bash_allowlist.py --selftest
 """
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 
 ALLOW = {
     "worker": ["npm run build", "npm run lint", "npm run check", "git status", "git diff"],
@@ -44,11 +47,36 @@ def same_dir(a: str, b: str) -> bool:
     return bool(a and b) and n(a) == n(b)
 
 
+def git_env() -> dict:
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # GIT_DIR would point git at another repo
+
+
+def worktree_roots(project: str) -> list:
+    """Worktree roots that git itself lists for the project's repo. A .git file in the target proves nothing."""
+    if not project:
+        return []  # git -C "" would read the current folder
+    try:
+        listing = subprocess.run(["git", "-C", project, "worktree", "list", "--porcelain", "-z"],
+                                 capture_output=True, encoding="utf-8", timeout=10, check=True, env=git_env()).stdout
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return []  # fail closed
+    records = [record.split("\0") for record in listing.split("\0\0")]
+    return [fields[0][len("worktree "):] for fields in records
+            if fields[0].startswith("worktree ") and not any(f.startswith("prunable") for f in fields)]
+
+
+def cd_allowed(target: str, project: str) -> bool:
+    if ".." in target.replace("\\", "/").split("/"):
+        return False
+    return same_dir(target, project) or any(same_dir(target, root) for root in worktree_roots(project))
+
+
 def allowed(command: str, role: str, project: str = "") -> bool:
     cmd = command.strip()
     m = CD_PREFIX.match(cmd)
-    if m and same_dir(m.group(1) or m.group(2) or m.group(3), project):
-        cmd = m.group(4).strip()  # agents add `cd <project> &&` on their own. Only the exact project dir passes
+    # unquoted backslashes are refused: bash drops them, so it would enter a different folder
+    if m and "\\" not in (m.group(3) or "") and cd_allowed(m.group(1) or m.group(2) or m.group(3), project):
+        cmd = m.group(4).strip()  # only the exact project dir or an exact worktree root passes
     if cmd.startswith("rtk "):
         cmd = cmd[4:]
     post = GH_POST.match(cmd)
@@ -68,7 +96,41 @@ def allowed(command: str, role: str, project: str = "") -> bool:
     return False
 
 
+def selftest_worktrees() -> None:
+    """Uses a throwaway repo, so it does not depend on the worktrees of this machine."""
+    with tempfile.TemporaryDirectory() as temporaryFolder:
+        base = os.path.realpath(temporaryFolder).replace("\\", "/")
+        repo, tree, other, forged = (f"{base}/{name}" for name in ("repo", "tree one", "other", "forged"))
+
+        def git(folder: str, *args: str) -> None:
+            subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                            "-c", f"core.hooksPath={base}/no-hooks", *args], capture_output=True, check=True, env=git_env())
+
+        for folder in (repo, other):
+            git(base, "init", "-q", folder)
+            git(folder, "commit", "-q", "--allow-empty", "-m", "t")
+        git(repo, "worktree", "add", "-q", "--detach", tree)
+        os.makedirs(f"{tree}/sub")
+        os.makedirs(forged)
+        with open(f"{tree}/.git", encoding="utf-8") as source, open(f"{forged}/.git", "w", encoding="utf-8") as copy:
+            copy.write(source.read())
+        for role in ALLOW:
+            assert allowed(f'cd "{tree}" && {ALLOW[role][0]}', role, repo), f"{role} should cd into a worktree"
+        assert allowed(f"cd '{tree}/' && npm run check", "checker", repo), "single quotes and a trailing slash"
+        assert allowed(f'cd "{repo}" && npm run check', "checker", tree), "a worktree session lists the main checkout"
+        for folder in (other, forged, base, f"{tree}/sub", f"{tree}/sub/..", f"{tree}/../tree one", f"{tree}x"):
+            assert not allowed(f'cd "{folder}" && npm run check', "checker", repo), f"should block cd into {folder!r}"
+        for command in (f'cd "{tree}" && npm run check && ls', f'cd "{tree}" && npm run check; ls',
+                        f'cd "{tree}" && cd "{tree}" && npm run check', f'cd "{tree}" && npm run build'):
+            assert not allowed(command, "checker", repo), f"checker should block: {command!r}"
+        assert not allowed(f'cd "{tree}" && npm run check', "checker", base), "git fails: cd must stay blocked"
+        assert not allowed(f'cd "{tree}" && npm run check', "checker", ""), "no project dir: cd must stay blocked"
+        os.rename(tree, f"{base}/moved")
+        assert not allowed(f'cd "{tree}" && npm run check', "checker", repo), "a prunable worktree is not a worktree"
+
+
 def selftest() -> None:
+    selftest_worktrees()
     yes_worker = [
         "npm run build", "npm run lint", "npm run check", "git status", "git diff",
         "git diff --stat", "git diff HEAD~1 -- src/App.tsx", "git status --short", "rtk git status",
@@ -92,6 +154,7 @@ def selftest() -> None:
     for c in cd_no:
         assert not allowed(c, "worker", proj), f"should block cd form: {c!r}"
     assert not allowed(cd_yes[0], "worker", ""), "no project dir: cd must stay blocked"
+    assert not allowed("cd C:\\proj\\site && npm run check", "worker", proj), "unquoted backslashes must stay blocked"
     for c in yes_worker:
         assert allowed(c, "worker"), f"worker should allow: {c!r}"
     for c in no_worker:
