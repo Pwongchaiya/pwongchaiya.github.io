@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 import codeRules from './scripts/lint-code-rules.mjs'
 
 export default tseslint.config(
-  { ignores: ['dist', '.remember', '.checks'] },
+  { ignores: ['dist', '.remember', '.checks', '.github/modernize'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],
