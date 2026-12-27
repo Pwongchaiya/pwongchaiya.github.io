@@ -64,6 +64,9 @@ Each finding has:
 - what fails, with the input or state that shows it
 - a proposed fix
 - `confirmed` or `possible`
+- `fixable` or `unfixable`. `unfixable` means that this pull request cannot fix it. Give the reason.
+
+A problem that the change adds is always `fixable`, because the builder can remove it. A ticket criterion that is not met can be `unfixable`.
 
 Report only what you can point to. If you did not check something, say so.
 
@@ -90,9 +93,11 @@ The main session starts all three agents. It puts this block above their three r
 - `FAILED`: one or more scopes are `FAILED`, or a scope report is missing.
 - `PASS`: all three scopes are `PASS`.
 - All three reports name the same commit. If one does not, run that reviewer again.
+- A `FAILED` scope counts as `PASS` here when each of its `confirmed` P0 and P1 findings is `unfixable` and has a ticket. Do not change the scope report. Such findings do not block the merge.
 
 ```
 Verdict: PASS or FAILED
 Commit: <SHA that all three read>
 Scopes: logic PASS or FAILED, security PASS or FAILED, standards PASS or FAILED
+Ticketed: <each unfixable finding and its ticket number, or "None">
 ```

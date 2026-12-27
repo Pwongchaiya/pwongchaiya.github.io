@@ -55,6 +55,11 @@ EOF
 
 The script posts a comment review as the machine account. It never approves. If it fails, report the error.
 
+## Findings
+- `fixable`: move the card to In progress. Plan a builder start with these findings.
+- `unfixable` with no ticket: look for an open ticket with `gh_read.py list`. If there is none, put a draft title and body in your report. The main session gives the draft to `pm`. `pm` creates the issue under its own rules.
+- `unfixable` with a ticket: plan no rework. Name the ticket in the `Ticketed` line of the combined block.
+
 ## Review threads
 List only the threads that a reviewer verdict names as fixed (D-18). Builders never resolve threads.
 
