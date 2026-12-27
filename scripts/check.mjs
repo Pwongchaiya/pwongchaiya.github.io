@@ -1,4 +1,4 @@
-// Runs selftest, build, lint, preview, Lighthouse, text-first, screenshots, keyboard, contrast, privacy and metadata. Prints one CHECK line per check.
+// Runs selftest, build, lint, preview, Lighthouse, text-first, screenshots, keyboard, contrast, still and scene-a, privacy and metadata. Prints one CHECK line per check.
 // Privacy also scans the extracted text of PDFs in public/. Metadata scans photo and PDF metadata in public/.
 // Stdout: CHECK lines only. Child output: .checks/<name>.log. Reasons: stderr.
 import assert from 'node:assert/strict';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import ExifReader from 'exifreader';
 import { PDFParse } from 'pdf-parse';
 import { chromium } from 'playwright';
+import { runSceneAChecksAsync, runStillChecksAsync } from './scene-checks.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHECKS_DIR = path.join(ROOT, '.checks');
@@ -922,6 +923,8 @@ async function main() {
   let shots = -1;
   let keyboard = -1;
   let contrast = -1;
+  let stillPasses = -1;
+  let scenePasses = -1;
   record(
     'preview',
     await runPreview(async () => {
@@ -930,6 +933,7 @@ async function main() {
       shots = await runScreenshots();
       keyboard = await runKeyboard();
       contrast = await runContrast();
+      [stillPasses, scenePasses] = await Promise.all([runStillChecksAsync(PREVIEW_URL, CHECKS_DIR), runSceneAChecksAsync(PREVIEW_URL, CHECKS_DIR)]);
     }),
   );
   for (const id of LH_GROUPS) {
@@ -940,6 +944,8 @@ async function main() {
   record('screenshots', shots);
   record('keyboard', keyboard);
   record('contrast', contrast);
+  record('still', stillPasses);
+  record('scene-a', scenePasses);
   record('privacy', await runPrivacy());
   record('metadata', await runMetadata());
 

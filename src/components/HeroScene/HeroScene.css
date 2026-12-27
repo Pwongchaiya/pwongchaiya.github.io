@@ -1,0 +1,34 @@
+/* The stage is 16:9 at every width, so the canvas and the stills match. */
+.hero-stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-width: calc(100svh * 16 / 9);
+  margin-inline: auto;
+}
+
+.hero-stage img,
+.hero-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* With motion on, the section gives the scroll distance and the stage stays in view. */
+.hero-scene-motion {
+  height: 200svh;
+}
+
+.hero-scene-motion .hero-stage {
+  position: sticky;
+  top: calc((100svh - min(56.25vw, 100svh)) / 2);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
