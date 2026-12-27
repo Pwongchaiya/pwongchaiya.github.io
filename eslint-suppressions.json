@@ -1,0 +1,25 @@
+{
+  "scripts/check.mjs": {
+    "complexity": {
+      "count": 3
+    },
+    "id-length": {
+      "count": 29
+    },
+    "local/denied-name": {
+      "count": 4
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 17
+    }
+  }
+}
