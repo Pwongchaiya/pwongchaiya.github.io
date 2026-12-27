@@ -1,5 +1,5 @@
 {
-  "prompt": "Ticket: a PR without an issue link passes CI.\nLabel: type:bug. Size: S. Touches: work/closes.py.\nSource: D-37, PR 3\n\nCreate work/closes.py with check_closes(body, head_ref). It returns None when the check passes, else an error text.\n\nRules:\n- The body needs at least one line that is only \"Closes #N\". Spaces around it are allowed. Case does not matter.\n- The body can use CRLF line ends.\n- When head_ref starts with \"agent/\", it must have the form agent/N-slug, and that N must be in a Closes line.\n\nUse only the Python standard library.\n",
+  "prompt": "Ticket: a PR without an issue link passes CI.\nLabel: type:bug. Size: S. Touches: work/closes.py.\nSource: D-37, PR 3\n\nCreate work/closes.py with check_closes(body, head_ref). It returns None when the check passes, else an error text.\n\nRules:\n- The body needs at least one line that is only \"Closes #N\". Spaces around it are allowed. Case does not matter.\n- The body can be None. That returns an error text.\n- The body can use CRLF line ends.\n- When head_ref starts with \"agent/\", it must have the form agent/N-slug, and that N must be in a Closes line.\n\nUse only the Python standard library.\n",
   "check": "python \"{case}/check.py\"",
   "timeout": 300,
   "agent": "bug-fixer",
