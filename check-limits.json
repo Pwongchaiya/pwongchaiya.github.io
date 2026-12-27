@@ -13,6 +13,8 @@
     "keyboard": { "min": 0, "max": 0 },
     "contrast": { "min": 4.5 },
     "privacy": { "min": 0, "max": 0 },
-    "metadata": { "min": 0, "max": 0 }
+    "metadata": { "min": 0, "max": 0 },
+    "still": { "min": 3, "max": 3 },
+    "scene-a": { "min": 2, "max": 2 }
   }
 }
