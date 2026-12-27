@@ -7,6 +7,10 @@ bug-fixer: same as worker
 devops:  git status, git diff, gh_read.py
 pm:      same as devops, plus gh_post.py create, edit, comment (quoted heredoc for the JSON)
 devops also: gh_post.py verdict
+Board moves: pm runs board-add, fields, and status Backlog or Ready. devops runs status In progress.
+lead-dev runs status In review. No role may set Priority: the fields JSON is parsed and takes size and agent only.
+lead-dev has no allowlist. Its hook passes every command that does not run gh_post.py (--selftest is free).
+A command that runs gh_post.py must be the exact heredoc form, or it is blocked.
 npm commands take no arguments. git takes plain arguments, but never --output or --ext-diff.
 Any shell operator, redirect, substitution or newline blocks the command.
 One `cd <dir> &&` prefix passes when <dir> is the project folder or a worktree root that git lists for it.
@@ -32,9 +36,18 @@ ALLOW = {
 ALLOW["bug-fixer"] = ALLOW["worker"]
 GH_READ = re.compile(r"^python \.claude/scripts/gh_read\.py (list|(issue|pr) \d+)$")
 GH_READ_ROLES = ("devops", "pm")
-POSTS = {"pm": ("create", "edit", "comment"), "devops": ("verdict",)}
+GUARDED_ROLE = "lead-dev"  # no allowlist: its hook limits gh_post.py and nothing else
+POSTS = {"pm": ("create", "edit", "comment", "board-add", "fields", "status"), "devops": ("verdict", "status"),
+         GUARDED_ROLE: ("status",)}
+BOARD_ACTIONS = ("board-add", "fields", "status")
+BOARD_STATUSES = {"pm": ("Backlog", "Ready"), "devops": ("In progress",), GUARDED_ROLE: ("In review",)}
+FIELD_KEYS = {"size", "agent"}  # Priority is the owner's decision
 # a quoted delimiter means bash expands nothing in the body
-GH_POST = re.compile(r"^python \.claude/scripts/gh_post\.py (create|(?:edit|comment|verdict) \d+) <<'EOF'\n([^\r]*)\nEOF$")
+GH_POST = re.compile(r"^python \.claude/scripts/gh_post\.py (create|(?:edit|comment|verdict|board-add|status|fields) \d+)"
+                     r" <<'EOF'\n([^\r]*)\nEOF$")
+# an interpreter, an import, or the script as the program. Best effort: a variable can still hide the name
+GH_POST_RUN = re.compile(r"(?<![\w.])py(?:thon[\d.]*)?(?:\.exe)?(?![\w.])[^\n;&|]*gh_post|\b(?:import|from)\s+gh_post"
+                         r"|(?:^|[;&|(])[ \t]*[^\s;&|]*/gh_post\.py(?![^\s;&|<])", re.IGNORECASE | re.MULTILINE)
 OPERATORS = re.compile(r"[;&|<>`$(){}\n\r\\]")
 GIT_ARGS = re.compile(r"^[\w@./:=,~^-]*$")
 GIT_BAD = ("--output", "--ext-diff")
@@ -77,7 +90,29 @@ def cd_allowed(target: str, project: str) -> bool:
     return same_dir(target, project) or any(same_dir(target, root) for root in worktree_roots(project))
 
 
+def runs_gh_post(command: str) -> bool:
+    text = re.sub(r"""\\\n|[\\'"]""", "", command)  # bash drops these, so gh_po''st is still gh_post
+    return bool(GH_POST_RUN.search(text.replace("gh_post.py --selftest", "")))
+
+
+def board_change_allowed(role: str, action: str, body: str) -> bool:
+    """Parses the JSON as gh_post.py does, so an escaped key is still seen."""
+    try:
+        values = json.loads(body)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(values, dict):
+        return False
+    if action == "board-add":
+        return not values
+    if action == "fields":
+        return bool(values) and set(values) <= FIELD_KEYS
+    return set(values) == {"status"} and values["status"] in BOARD_STATUSES.get(role, ())
+
+
 def allowed(command: str, role: str, project: str = "", cwd: str = "") -> bool:
+    if role == GUARDED_ROLE and not runs_gh_post(command):
+        return True
     cmd = command.strip()
     left_project = False
     m = CD_PREFIX.match(cmd)
@@ -92,8 +127,11 @@ def allowed(command: str, role: str, project: str = "", cwd: str = "") -> bool:
     if (post or GH_READ.match(cmd)) and (left_project or (cwd and not same_dir(cwd, project))):
         return False
     if post:
-        return post.group(1).split()[0] in POSTS.get(role, ()) and "EOF" not in post.group(2).split("\n")  # an early EOF would run the rest
-    if OPERATORS.search(cmd):
+        action, body = post.group(1).split()[0], post.group(2)
+        if action not in POSTS.get(role, ()) or "EOF" in body.split("\n"):  # an early EOF would run the rest
+            return False
+        return action not in BOARD_ACTIONS or board_change_allowed(role, action, body)
+    if role == GUARDED_ROLE or OPERATORS.search(cmd):  # here the guarded role runs gh_post.py in an unknown form
         return False
     if role in GH_READ_ROLES and GH_READ.match(cmd):
         return True
@@ -217,7 +255,63 @@ def selftest() -> None:
             assert not allowed(f'cd "{proj}" && {script}', role, proj, cwd), f"{role}: a cd does not clear cwd {cwd!r}"
     assert allowed("git status", "pm", proj, "C:/other"), "the cwd limit is for the gh scripts only"
     selftest_main_cwd()
+    selftest_board_moves()
     print("bash_allowlist selftest: ok")
+
+
+def board_command(action: str, body: str) -> str:
+    return f"python .claude/scripts/gh_post.py {action} 26 <<'EOF'\n{body}\nEOF"
+
+
+def selftest_board_moves() -> None:
+    move = {status: board_command("status", json.dumps({"status": status}))
+            for status in ("Backlog", "Ready", "In progress", "In review", "Done")}
+    add, size = board_command("board-add", "{}"), board_command("fields", '{"size": "S", "agent": "lead-dev"}')
+    own_commands = {"pm": [add, size, move["Backlog"], move["Ready"]], "devops": [move["In progress"]],
+                    "lead-dev": [move["In review"]]}
+    every_command = [add, size, *move.values()]
+    for role in [*ALLOW, GUARDED_ROLE]:
+        for command in every_command:
+            expected = command in own_commands.get(role, [])
+            assert allowed(command, role) == expected, f"{role} {command!r} should be {expected}"
+        for body in ('{"priority": "P0"}', '{"\\u0070riority": "P0"}', '{"size": "S", "priorit\\u0079": "P0"}',
+                     '{"Priority": "P0"}', '{"priority": "P0", "priority": "P1"}'):
+            assert not allowed(board_command("fields", body), role), f"{role} must not set Priority: {body}"
+    for role, commands in own_commands.items():
+        assert allowed(f"rtk {commands[0]}", role), f"{role} should run through rtk"
+        assert not allowed(commands[0], role, "C:/proj/site", "C:/other"), f"{role} must not run a branch copy"
+    unparsed = [("fields", body) for body in ("{}", "[]", '["size"]', "size", "", '{"size": "S"', "[" * 100_000)]
+    unparsed += [("status", '{"status": ["Ready"]}'), ("status", '{"status": "Ready", "priority": "P0"}'),
+                 ("board-add", '{"priority": "P0"}')]
+    for action, body in unparsed:
+        assert not allowed(board_command(action, body), "pm"), f"pm should block: {action} {body[:40]!r}"
+    script, in_review = ".claude/scripts/gh_post.py", move["In review"]
+    for command in (f"ls; {in_review}", f"{in_review}\nls", in_review.replace("<<'EOF'", "<<EOF"),
+                    in_review.replace("python ", "python -I "), in_review.replace("gh_post", "gh_po''st"),
+                    in_review.replace("gh_post", "gh\\_post"), f"echo '{{}}' | python {script} fields 26",
+                    f"python3 {script} fields 26 < card.json", f"./{script} fields 26", f"ls && {script} fields 26",
+                    f"python -c 'import gh_post'", f"python \\\n{script} fields 26",
+                    f"python {script} --selftest; python {script} fields 26", f"py -m gh_post fields 26"):
+        assert not allowed(command, GUARDED_ROLE), f"lead-dev should block: {command!r}"
+    for command in ("npm run build && git status | tail -3", "rm -rf dist; echo $(date) > out.txt",
+                    f"cat {script} | head", f"grep -n status {script}", f"cd /tmp && python {script} --selftest 2>&1",
+                    "python .claude/scripts/agent_git.py commit <<'EOF'\n"
+                    f'{{"message": "m", "files": ["{script}"]}}\nEOF'):
+        assert allowed(command, GUARDED_ROLE), f"lead-dev should run: {command!r}"
+    selftest_main_guarded(move["In review"])
+
+
+def selftest_main_guarded(in_review: str) -> None:
+    """Exit 1 does not block a command, so a bad hook input must exit 2."""
+    project = os.path.dirname(os.path.abspath(__file__))
+    cases = [({"command": in_review}, 0), ({"command": "echo \u010d"}, 0), ({"command": None}, 2), ({}, 2),
+             ({"command": board_command("fields", '{"priority": "P0"}')}, 2)]
+    hook_inputs = [(json.dumps({"cwd": project, "tool_input": tool_input}, ensure_ascii=False), code)
+                   for tool_input, code in cases]
+    for hook_input, expected in [*hook_inputs, ("not json", 2), ("[]", 2)]:
+        done = subprocess.run([sys.executable, "-I", __file__, GUARDED_ROLE], input=hook_input.encode("utf-8"),
+                              capture_output=True, timeout=30, env=dict(os.environ, CLAUDE_PROJECT_DIR=project))
+        assert done.returncode == expected, f"lead-dev {hook_input[:60]!r} should exit {expected}, got {done.returncode}"
 
 
 def selftest_main_cwd() -> None:
@@ -235,17 +329,17 @@ def main() -> None:
         selftest()
         return
     role = sys.argv[1] if len(sys.argv) > 1 else ""
-    if role not in ALLOW:
+    if role not in ALLOW and role != GUARDED_ROLE:
         print(f"bash_allowlist: unknown role {role!r}. Blocking.", file=sys.stderr)
         sys.exit(2)  # fail closed: a mis-wired hook must not open the allowlist
     try:
-        data = json.load(sys.stdin)
-        command = (data.get("tool_input") or {}).get("command", "")
-    except ValueError:
-        data, command = {}, ""  # fail closed
-    project = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd", "")
-    if not allowed(command, role, project, data.get("cwd", "")):
-        print(f"Blocked: this command is not on the {role} Bash allowlist.", file=sys.stderr)
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        project = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd", "")
+        is_allowed = allowed(data["tool_input"]["command"], role, project, data.get("cwd", ""))
+    except Exception:  # fail closed: a crash exits 1, and exit 1 lets the command run
+        is_allowed = False
+    if not is_allowed:
+        print(f"Blocked: this command is not allowed for {role}. See .claude/hooks/bash_allowlist.py.", file=sys.stderr)
         sys.exit(2)
 
 

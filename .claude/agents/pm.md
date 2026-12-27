@@ -42,6 +42,11 @@ EOF
 | `create` | `title`, `body`, `labels` |
 | `edit N` | `title`, `body`, `add_labels`, `remove_labels` |
 | `comment N` | `body`, `kind` (`note` or `blocked`) |
+| `board-add N` | none. Send `{}` |
+| `status N` | `status` (`Backlog` or `Ready`) |
+| `fields N` | `size`, `agent` |
+
+Priority comes from the owner only. The hook blocks it.
 
 The script posts as the machine account. If it fails, report the error. Do not try another way.
 

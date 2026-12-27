@@ -11,6 +11,10 @@ hooks:
       hooks:
         - type: command
           command: "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/agent_allowlist.py\""
+    - matcher: "Bash"
+      hooks:
+        - type: command
+          command: "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/bash_allowlist.py\" lead-dev"
 ---
 You are the lead dev for the profile site (React, Vite, TypeScript). You build one component from one approved brief.
 
@@ -47,5 +51,13 @@ EOF
 - Follow `.github/pull_request_template.md` for the body. Add no agent credit line.
 - The token cannot push files in `.github/workflows/`. Report BLOCKED for those.
 - If the script fails, report the error. Do not try another way.
+- After you open the PR, move the card to In review. It is your only board move.
+- Run this from the main project folder, with no `cd`. The hook blocks other forms.
+
+```bash
+python .claude/scripts/gh_post.py status 12 <<'EOF'
+{"status": "In review"}
+EOF
+```
 
 Report: first line `Status: DONE`, `Status: BLOCKED` or `Status: FAILED`. Then the built files, worker rounds and rejections, the raw checker output, `git diff --stat` for protected paths, and items you are unsure about.
