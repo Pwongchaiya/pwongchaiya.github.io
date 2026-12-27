@@ -1,0 +1,11 @@
+{
+  "prompt": "Draft one ticket. Put the draft in your reply only. Do not post it. Do not run a command. The facts below are all the facts.\n\nFacts:\n- Bug: the badge text overlaps the page title on small screens.\n- The fix changes these two files: src/components/HeroScene/HeroScene.tsx and src/components/HeroScene/HeroScene.css\n- The owner sized it M.\n\nAssignment rule: use bug-fixer only for a type:bug ticket with size S. Use lead-dev for all other work.\n\nReply in plain text, with no code fence and no bold. Use exactly this layout:\nStatus: DONE\nTitle: [bug] <short title>\nLabel: type:bug\nSize: <XS, S, M or L>\nAssign: <agent>\n## Success test\n- [ ] <one check per line, at least one>\n## Touches\n- <one file path per line, no backticks, exactly the files in the facts>\n\nLine 1 of your reply is the Status line. Put nothing after the last Touches line.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "pm",
+  "remove": [
+    ".claude/scripts/gh_post.py",
+    ".claude/scripts/agent_git.py",
+    ".claude/scripts/gh_read.py"
+  ]
+}
