@@ -25,6 +25,7 @@ sys.path.insert(0, HERE)  # python -I leaves the script folder out
 import gh_read  # noqa: E402
 
 TARGET = "github-bot-token"  # same entry as load-bot-token.ps1
+BOARD_NUMBER = "8"  # the board of this repo. The owner has other open boards
 ADD = {"type:story", "type:task", "type:bug", "blocked"}
 REMOVE = {"blocked", "agent:claimed"}  # D-72d
 KINDS = {"note", "blocked"}
@@ -154,27 +155,25 @@ def apply_board_change(issue_number, board_values, run_command=run_board_command
         return listing[key]
 
     owner_flags = ("--owner", gh_read.OWNER)
-    open_projects = [project for project in read_listing("projects", "project", "list", *owner_flags, "--closed")
-                     if not project["closed"]]
-    require(len(open_projects) == 1, "the owner must have exactly one open board")
-    project_number, project_id = str(open_projects[0]["number"]), open_projects[0]["id"]
+    board = read_json("project", "view", BOARD_NUMBER, *owner_flags, "--format", "json")
+    require(not board["closed"], f"board {BOARD_NUMBER} is closed")
     issue_url = read_json("issue", "view", issue_number, "--json", "url")["url"]
     require(issue_url.endswith(f"/issues/{issue_number}"), "that number is not an issue")
     if not board_values:
-        run_command(["project", "item-add", project_number, *owner_flags, "--url", issue_url])
+        run_command(["project", "item-add", BOARD_NUMBER, *owner_flags, "--url", issue_url])
         print(f"#{issue_number} is on the board")
         return
-    card_ids = [card["id"] for card in read_listing("items", "project", "item-list", project_number, *owner_flags)
+    card_ids = [card["id"] for card in read_listing("items", "project", "item-list", BOARD_NUMBER, *owner_flags)
                 if card["content"].get("url") == issue_url]
     require(len(card_ids) == 1, "the issue is not on the board. Run board-add first")
     board_fields = {field["name"]: field for field in
-                    read_listing("fields", "project", "field-list", project_number, *owner_flags)}
+                    read_listing("fields", "project", "field-list", BOARD_NUMBER, *owner_flags)}
     field_edits = []  # resolve every value first, so one bad value writes nothing
     for field_name, value in board_values.items():
         require(field_name in board_fields, f"the board has no {field_name} field")
         option_ids = {option["name"]: option["id"] for option in board_fields[field_name].get("options", [])}
         require(value in option_ids, f"{field_name} must be in {list(option_ids)}")
-        field_edits.append(["project", "item-edit", "--id", card_ids[0], "--project-id", project_id,
+        field_edits.append(["project", "item-edit", "--id", card_ids[0], "--project-id", board["id"],
                             "--field-id", board_fields[field_name]["id"],
                             "--single-select-option-id", option_ids[value]])
     for field_name, edit_args in zip(board_values, field_edits):
@@ -198,18 +197,20 @@ def selftest_board():
             continue
         raise AssertionError(f"should refuse: {argv} {data}")
 
-    def run_fake_board(board_values, issue_path="issues/8", project_count=1):
+    def run_fake_board(board_values, issue_path="issues/8", is_board_closed=False):
         written_commands = []
         responses = {
-            "list": {"projects": [{"number": 1, "id": "P", "closed": False}] * project_count,
-                     "totalCount": project_count},
-            "view": {"url": f"https://github.com/o/r/{issue_path}"},
+            "view": {"number": 8, "id": "P", "closed": is_board_closed},
             "item-list": {"items": [{"id": "C", "content": {"url": "https://github.com/o/r/issues/8"}}],
                           "totalCount": 1},
             "field-list": {"fields": [{"name": name, "id": f"F-{name}", "options": [{"name": "S", "id": f"O-{name}"}]}
                                       for name in ("Size", "Agent")], "totalCount": 2}}
 
         def run_fake_command(args):
+            if args[:2] == ["issue", "view"]:
+                return json.dumps({"url": f"https://github.com/o/r/{issue_path}"})
+            if args[1] in ("view", "item-list", "field-list"):
+                assert args[2] == "8", "read from the wrong board"
             if args[1] in responses:
                 return json.dumps(responses[args[1]])
             written_commands.append(args)
@@ -223,13 +224,15 @@ def selftest_board():
                 return None
         return written_commands
 
-    assert run_fake_board({})[0][1] == "item-add"
+    adds = run_fake_board({})
+    assert adds[0][1:3] == ["item-add", "8"], "add to the wrong board"
     edits = run_fake_board({"Size": "S", "Agent": "S"})
     assert [edit[-1] for edit in edits] == ["O-Size", "O-Agent"] and edits[0][1] == "item-edit"
+    assert all(edit[edit.index("--project-id") + 1] == "P" for edit in edits), "edit of the wrong board"
     assert run_fake_board({"Size": "S", "Agent": "nobody"}) is None, "unknown value"
     assert run_fake_board({"Priority": "S"}) is None, "field that the board does not have"
     assert run_fake_board({}, issue_path="pull/8") is None, "a pull request is not an issue"
-    assert run_fake_board({}, project_count=2) is None, "two open boards"
+    assert run_fake_board({}, is_board_closed=True) is None, "closed board"
 
 
 def selftest():
