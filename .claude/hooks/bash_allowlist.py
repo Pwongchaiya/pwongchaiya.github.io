@@ -10,6 +10,7 @@ devops also: gh_post.py verdict
 npm commands take no arguments. git takes plain arguments, but never --output or --ext-diff.
 Any shell operator, redirect, substitution or newline blocks the command.
 One `cd <dir> &&` prefix passes when <dir> is the project folder or a worktree root that git lists for it.
+After a cd into any folder but the project folder, gh_read.py and gh_post.py are blocked: a branch copy would run with the token.
 Best effort (guardrails): an allowed script can still run anything it contains.
 Self-check: python .claude/hooks/bash_allowlist.py --selftest
 """
@@ -73,13 +74,17 @@ def cd_allowed(target: str, project: str) -> bool:
 
 def allowed(command: str, role: str, project: str = "") -> bool:
     cmd = command.strip()
+    left_project = False
     m = CD_PREFIX.match(cmd)
     # unquoted backslashes are refused: bash drops them, so it would enter a different folder
     if m and "\\" not in (m.group(3) or "") and cd_allowed(m.group(1) or m.group(2) or m.group(3), project):
+        left_project = not same_dir(m.group(1) or m.group(2) or m.group(3), project)
         cmd = m.group(4).strip()  # only the exact project dir or an exact worktree root passes
     if cmd.startswith("rtk "):
         cmd = cmd[4:]
     post = GH_POST.match(cmd)
+    if left_project and (post or GH_READ.match(cmd)):
+        return False
     if post:
         return post.group(1).split()[0] in POSTS.get(role, ()) and "EOF" not in post.group(2).split("\n")  # an early EOF would run the rest
     if OPERATORS.search(cmd):
@@ -125,6 +130,17 @@ def selftest_worktrees() -> None:
             assert not allowed(command, "checker", repo), f"checker should block: {command!r}"
         assert not allowed(f'cd "{tree}" && npm run check', "checker", base), "git fails: cd must stay blocked"
         assert not allowed(f'cd "{tree}" && npm run check', "checker", ""), "no project dir: cd must stay blocked"
+        read = "python .claude/scripts/gh_read.py list"
+        posts = {"pm": "comment", "devops": "verdict"}
+        for role, action in posts.items():
+            post = f"python .claude/scripts/gh_post.py {action} 8 <<'EOF'\n{{}}\nEOF"
+            for script in (read, f"rtk {read}", post):
+                assert allowed(script, role, repo), f"{role} should run without cd: {script!r}"
+                assert allowed(f'cd "{repo}" && {script}', role, repo), f"{role} should run in the project folder: {script!r}"
+                assert not allowed(f'cd "{tree}" && {script}', role, repo), f"{role} must not run a branch copy: {script!r}"
+                assert not allowed(f'cd "{repo}" && {script}', role, tree), f"{role} must not leave its project: {script!r}"
+            for command in ("git status", "git diff --stat"):
+                assert allowed(f'cd "{tree}" && {command}', role, repo), f"{role} should run git in a worktree: {command!r}"
         os.rename(tree, f"{base}/moved")
         assert not allowed(f'cd "{tree}" && npm run check', "checker", repo), "a prunable worktree is not a worktree"
 
