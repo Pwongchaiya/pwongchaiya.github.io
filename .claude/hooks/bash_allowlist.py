@@ -12,7 +12,7 @@ lead-dev runs status In review. No role may set Priority: the fields JSON is par
 lead-dev has no allowlist. Its hook passes every command that does not run gh_post.py (--selftest is free).
 A command that runs gh_post.py must be the exact heredoc form, or it is blocked.
 The exact agent_git.py commit or pr heredoc always passes, so its text may name gh_post.py.
-npm commands take no arguments. git takes plain arguments, but never --output or --ext-diff.
+npm commands take no arguments. The exact "rtk lint" counts as "npm run lint". git takes plain arguments, but never --output or --ext-diff.
 Any shell operator, redirect, substitution or newline blocks the command.
 One `cd <dir> &&` prefix passes when <dir> is the project folder or a worktree root that git lists for it.
 <dir> must not end in a backslash or hold `$` or a backtick.
@@ -135,7 +135,9 @@ def allowed(command: str, role: str, project: str = "", cwd: str = "") -> bool:
     if m and "\\" not in (m.group(3) or "") and cd_allowed(m.group(1) or m.group(2) or m.group(3), project):
         left_project = not same_dir(m.group(1) or m.group(2) or m.group(3), project)
         cmd = m.group(4).strip()  # only the exact project dir or an exact worktree root passes
-    if cmd.startswith("rtk "):
+    if cmd == "rtk lint":  # the global rtk hook rewrites "npm run lint" to this
+        cmd = "npm run lint"
+    elif cmd.startswith("rtk "):
         cmd = cmd[4:]
     post = GH_POST.match(cmd)
     # the script path is relative, so another cwd would run that folder's copy with the token
@@ -239,6 +241,14 @@ def selftest() -> None:
         assert allowed(c, "checker"), f"checker should allow: {c!r}"
     for c in no_checker:
         assert not allowed(c, "checker"), f"checker should block: {c!r}"
+    # the global rtk hook rewrites "npm run lint" to "rtk lint"
+    for role in ("worker", "bug-fixer"):
+        assert allowed("rtk lint", role), f"{role} should run the rewritten lint"
+        assert allowed(f'cd "{proj}" && rtk lint', role, proj), f"{role}: rewritten lint after a cd"
+        for c in ("lint", "rtk lint --fix", "rtk lint src", "rtk lint && git push", "rtk rtk lint"):
+            assert not allowed(c, role), f"{role} should block: {c!r}"
+    for role in ("checker", "devops", "pm"):
+        assert not allowed("rtk lint", role), f"{role} has no lint, so it must block the rewritten form"
     read = "python .claude/scripts/gh_read.py"
     for c in [f"{read} list", f"{read} issue 8", f"{read} pr 10", "git status"]:
         assert allowed(c, "devops"), f"devops should allow: {c!r}"
