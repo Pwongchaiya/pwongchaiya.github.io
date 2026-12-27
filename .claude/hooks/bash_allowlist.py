@@ -10,7 +10,9 @@ devops also: gh_post.py verdict
 npm commands take no arguments. git takes plain arguments, but never --output or --ext-diff.
 Any shell operator, redirect, substitution or newline blocks the command.
 One `cd <dir> &&` prefix passes when <dir> is the project folder or a worktree root that git lists for it.
+<dir> must not end in a backslash or hold `$` or a backtick.
 After a cd into any folder but the project folder, gh_read.py and gh_post.py are blocked: a branch copy would run with the token.
+For the same reason they are blocked when the hook input has a cwd that is not the project folder.
 Best effort (guardrails): an allowed script can still run anything it contains.
 Self-check: python .claude/hooks/bash_allowlist.py --selftest
 """
@@ -67,12 +69,15 @@ def worktree_roots(project: str) -> list:
 
 
 def cd_allowed(target: str, project: str) -> bool:
+    # inside double quotes bash expands $ and backtick, and reads a final \" as a literal quote, not the end
+    if target.endswith("\\") or "$" in target or "`" in target:
+        return False
     if ".." in target.replace("\\", "/").split("/"):
         return False
     return same_dir(target, project) or any(same_dir(target, root) for root in worktree_roots(project))
 
 
-def allowed(command: str, role: str, project: str = "") -> bool:
+def allowed(command: str, role: str, project: str = "", cwd: str = "") -> bool:
     cmd = command.strip()
     left_project = False
     m = CD_PREFIX.match(cmd)
@@ -83,7 +88,8 @@ def allowed(command: str, role: str, project: str = "") -> bool:
     if cmd.startswith("rtk "):
         cmd = cmd[4:]
     post = GH_POST.match(cmd)
-    if left_project and (post or GH_READ.match(cmd)):
+    # the script path is relative, so another cwd would run that folder's copy with the token
+    if (post or GH_READ.match(cmd)) and (left_project or (cwd and not same_dir(cwd, project))):
         return False
     if post:
         return post.group(1).split()[0] in POSTS.get(role, ()) and "EOF" not in post.group(2).split("\n")  # an early EOF would run the rest
@@ -161,9 +167,10 @@ def selftest() -> None:
     yes_checker = ["npm run check", "rtk npm run check"]
     no_checker = ["npm run build", "git status", "npm run check; ls", "npm run check --silent"]
     proj = "C:/proj/site"
-    cd_yes = ['cd "C:/proj/site" && npm run check', "cd /c/proj/site && git status", 'cd "C:\\proj\\site\\" && npm run check']
+    cd_yes = ['cd "C:/proj/site" && npm run check', "cd /c/proj/site && git status", 'cd "C:\\proj\\site" && npm run check']
     cd_no = ['cd "C:/other" && npm run check', "cd .. && npm run check", 'cd "C:/proj/site" && npm run check && ls',
-             'cd "C:/proj/site" && rm -rf x', 'cd "C:/proj/site/sub" && npm run check', "cd && npm run check"]
+             'cd "C:/proj/site" && rm -rf x', 'cd "C:/proj/site/sub" && npm run check', "cd && npm run check",
+             'cd "C:\\proj\\site\\" && npm run check', "cd 'C:/proj/site\\' && npm run check"]
     for c in cd_yes:
         assert allowed(c, "worker", proj), f"should allow cd to project: {c!r}"
     assert allowed(cd_yes[0], "checker", proj) and not allowed(cd_yes[1], "checker", proj), "checker cd case"
@@ -196,7 +203,31 @@ def selftest() -> None:
               f"{post} comment 8 <<'EOF'\n{{}}\nEOF\nls", f"{post} close 8 <<'EOF'\n{{}}\nEOF",
               f"{post} comment 8; ls", "gh issue create"]:
         assert not allowed(c, "pm"), f"pm should block: {c!r}"
+    # bash reads \" as an escaped quote, so the string would end at the quote in the body and the rest would run
+    escaped = f'cd "{proj}\\" && {post} comment 8 <<\'EOF\'\n{{"body": "\\"; echo ran; #"}}\nEOF'
+    assert not allowed(escaped, "pm", proj), "a cd path ending in a backslash must be blocked"
+    for folder in ("C:/proj/$HOME", "C:/proj/`id`"):  # the folder matches the project, so only the character blocks it
+        for quoted in (f'"{folder}"', f"'{folder}'"):
+            assert not allowed(f"cd {quoted} && npm run check", "worker", folder), f"should block cd into {quoted}"
+    for role, script in (("devops", f"{read} list"), ("pm", f"rtk {read} list"), ("pm", ok), ("devops", verdict)):
+        for cwd in ("", proj, "c:\\proj\\site\\"):
+            assert allowed(script, role, proj, cwd), f"{role} should run with cwd {cwd!r}: {script!r}"
+        for cwd in ("C:/other", f"{proj}/sub"):
+            assert not allowed(script, role, proj, cwd), f"{role} must not run with cwd {cwd!r}: {script!r}"
+            assert not allowed(f'cd "{proj}" && {script}', role, proj, cwd), f"{role}: a cd does not clear cwd {cwd!r}"
+    assert allowed("git status", "pm", proj, "C:/other"), "the cwd limit is for the gh scripts only"
+    selftest_main_cwd()
     print("bash_allowlist selftest: ok")
+
+
+def selftest_main_cwd() -> None:
+    """Runs the hook as Claude Code does, so it covers main() passing the input cwd on."""
+    project = os.path.dirname(os.path.abspath(__file__))  # any folder works, main() only compares the paths
+    for cwd, expected in ((project, 0), (os.path.dirname(project), 2)):
+        hookInput = json.dumps({"cwd": cwd, "tool_input": {"command": "python .claude/scripts/gh_read.py list"}})
+        done = subprocess.run([sys.executable, __file__, "devops"], input=hookInput, capture_output=True,
+                              encoding="utf-8", timeout=30, env=dict(os.environ, CLAUDE_PROJECT_DIR=project))
+        assert done.returncode == expected, f"main() with cwd {cwd!r} should exit {expected}, got {done.returncode}"
 
 
 def main() -> None:
@@ -213,7 +244,7 @@ def main() -> None:
     except ValueError:
         data, command = {}, ""  # fail closed
     project = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd", "")
-    if not allowed(command, role, project):
+    if not allowed(command, role, project, data.get("cwd", "")):
         print(f"Blocked: this command is not on the {role} Bash allowlist.", file=sys.stderr)
         sys.exit(2)
 
