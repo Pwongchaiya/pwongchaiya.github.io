@@ -91,9 +91,10 @@ Not reviewed: <list, or "None">
 The main session starts all three agents. It puts this block above their three reports.
 
 - `FAILED`: one or more scopes are `FAILED`, or a scope report is missing.
+- Exception: a `FAILED` scope counts as `PASS` here when each of its `confirmed` P0 and P1 findings is `unfixable` and has an open ticket. Such findings do not block the merge. Do not change the scope report.
+- The exception never applies to a P0 finding. It never applies to a `[security]` finding that the change adds.
 - `PASS`: all three scopes are `PASS`.
 - All three reports name the same commit. If one does not, run that reviewer again.
-- A `FAILED` scope counts as `PASS` here when each of its `confirmed` P0 and P1 findings is `unfixable` and has a ticket. Do not change the scope report. Such findings do not block the merge.
 
 ```
 Verdict: PASS or FAILED
