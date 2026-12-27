@@ -1,7 +1,7 @@
 // Scene A: duplicate points collapse to 10, then 13 blocks lock into one line.
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Canvas, type GLProps, useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { type Group, type InstancedMesh, Object3D } from 'three'
+import { type Group, type InstancedMesh, Object3D, WebGLRenderer } from 'three'
 import { BLOCK_COUNT, createBlockLayout, createPointLayout } from './sceneLayout'
 import { createSceneTimeline, type SceneState, type SceneTimeline } from './sceneTimeline'
 
@@ -142,8 +142,20 @@ export default function SceneA({ onStateChange, onFail, readScrollShare }: Scene
     return () => canvas?.removeEventListener('webglcontextlost', onFail)
   }, [canvas, onFail])
 
+  // Canvas rethrows a renderer error during render, which removes the page. So the error stops here.
+  // The promise then stays open, and Canvas waits until the still replaces it.
+  const createRendererAsync: GLProps = async (defaultProps) => {
+    try {
+      return new WebGLRenderer(defaultProps)
+    } catch {
+      onFail()
+      return new Promise<never>(() => {})
+    }
+  }
+
   return (
     <Canvas
+      gl={createRendererAsync}
       flat
       frameloop="demand"
       dpr={[1, 4]}

@@ -58,8 +58,37 @@ async function hasSettledStillAsync(page) {
   return isStillVisible && stillSource.endsWith(STILL_PATH_SUFFIX) && canvasCount === 0;
 }
 
+// Runs in the page. Only the first webgl2 context works, so the WebGL test passes and three.js fails.
+function refuseLaterWebglContexts() {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  let webglRequestCount = 0;
+  HTMLCanvasElement.prototype.getContext = function (contextType, ...options) {
+    if (contextType !== 'webgl2') return getContext.call(this, contextType, ...options);
+    webglRequestCount += 1;
+    if (webglRequestCount === 1) return getContext.call(this, contextType, ...options);
+    window.hasRefusedWebgl = true;
+    return null;
+  };
+}
+
+// The renderer fails to start: the heading stays and the still must show.
+async function checkStillNoRendererAsync(previewUrl) {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await openPageAsync(browser, { viewport: STILL_VIEWPORT });
+    await page.addInitScript(refuseLaterWebglContexts);
+    await page.goto(previewUrl);
+    await scrollToBottomAsync(page);
+    const isStillSettled = await hasSettledStillAsync(page);
+    const isHeadingVisible = await page.locator('h1').isVisible();
+    return isStillSettled && isHeadingVisible && (await page.evaluate(() => window.hasRefusedWebgl === true));
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 // No WebGL: the browser has no 3D APIs, so the still must show.
-async function checkStillNoWebglAsync(previewUrl) {
+async function checkStillNoApisAsync(previewUrl) {
   const browser = await chromium.launch({ headless: true, args: ['--disable-3d-apis'] });
   try {
     const page = await openPageAsync(browser, { viewport: STILL_VIEWPORT });
@@ -69,6 +98,11 @@ async function checkStillNoWebglAsync(previewUrl) {
   } finally {
     await browser.close().catch(() => {});
   }
+}
+
+// Both ways that WebGL can be missing: no 3D APIs, and a renderer that fails to start.
+async function checkStillNoWebglAsync(previewUrl) {
+  return (await checkStillNoApisAsync(previewUrl)) && (await checkStillNoRendererAsync(previewUrl));
 }
 
 // Reduced motion: the still must show, no scene request may happen, and a full-page screenshot is saved.
