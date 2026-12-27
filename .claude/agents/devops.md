@@ -45,11 +45,11 @@ EOF
 ```
 
 ## Review verdict
-Post the reviewer's text without changes. `head` is the commit SHA that the reviewer read.
+Post one verdict: the combined block from `REVIEW.md`, then the three reviewer reports without changes. `head` is the commit SHA that the reviewers read.
 
 ```bash
 python .claude/scripts/gh_post.py verdict 12 <<'EOF'
-{"head": "0123abc", "body": "PASS or FAILED, then the findings"}
+{"head": "0123abc", "body": "Combined verdict, then the three reports"}
 EOF
 ```
 

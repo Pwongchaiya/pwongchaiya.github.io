@@ -19,7 +19,7 @@ python .claude/scripts/session_start.py
 
 ## Start agents
 
-The main session starts `pm`, `devops`, the builders and `reviewer`. Use the Agent tool with the agent name. Each file in `.claude/agents/` holds that agent's limits.
+The main session starts `pm`, `devops`, the builders, `reviewer-logic`, `reviewer-security` and `reviewer-standards`. Use the Agent tool with the agent name. Each file in `.claude/agents/` holds that agent's limits.
 
 | Need | Agent | Note |
 |---|---|---|
@@ -27,7 +27,7 @@ The main session starts `pm`, `devops`, the builders and `reviewer`. Use the Age
 | Dispatch plan, review verdict | `devops` | It returns the commands. It does not create the worktree |
 | `type:bug` with Size S, or hot fix | `bug-fixer` | A hot fix goes first |
 | Other tickets, approved brief | `lead-dev` | It starts `worker` and `checker` itself |
-| Review at gate 2 | `reviewer` | Give it the CI results |
+| Review at gate 2 | `reviewer-logic`, `reviewer-security`, `reviewer-standards` | Start all three. Give each the CI results and the same commit SHA. Then write the combined verdict from `REVIEW.md` |
 | Wiki update | `doc-writer` | One at a time. See `.claude/rules/wiki-update.md` |
 | A fact from a web page | `web-fetcher` | It returns quotes |
 
