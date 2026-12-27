@@ -7,3 +7,7 @@
 /check-limits.json  @pwongchaiya
 /package.json       @pwongchaiya
 /package-lock.json  @pwongchaiya
+/vite.config.ts     @pwongchaiya
+/eslint.config.js   @pwongchaiya
+/eslint-suppressions.json @pwongchaiya
+/tsconfig*.json     @pwongchaiya
