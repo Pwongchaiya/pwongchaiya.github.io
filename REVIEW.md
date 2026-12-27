@@ -36,7 +36,7 @@ The `reviewer` agent and `/code-review` use this file. A reviewer reads and repo
 
 ### nit: list it, do not fail
 
-- Names, style and wording.
+- Names, style and wording that `code-rules.md` does not cover.
 
 ## Risk
 

@@ -68,6 +68,15 @@ export function useStill() {
   return captureStill
 }
 `
+const reactCallbackCode = `import React from 'react'
+
+export function useStill() {
+  const captureStill = React.useCallback(async () => 1, [])
+  return captureStill
+}
+`
+const viteHookCode = `export default { plugins: [{ name: 'copy-stills', async closeBundle() {} }] }
+`
 const fourParameterCode = `export function addOffsets(first: number, second: number, third: number, fourth: number) {
   return first + second + third + fourth
 }
@@ -149,6 +158,24 @@ const samples = [
   ['class expression', 'src/sample.ts', 'export const SceneStore = class {}\n', ['no-restricted-syntax']],
   ['class in a script', 'scripts/sample.mjs', 'export class SceneStore {}\n', ['no-restricted-syntax']],
   ['class in a scene', 'src/scenes/sceneStore.ts', 'export class SceneStore {}\n', ['no-restricted-syntax']],
+  ['.js file name', 'scripts/capture_stills.js', 'export const POINT_COUNT = 3\n', ['local/file-name']],
+  ['snake_case variable', 'src/sample.ts', 'export const point_count = 3\n', ['@typescript-eslint/naming-convention']],
+  ['async React.useCallback', 'src/useStill.ts', reactCallbackCode, ['no-restricted-syntax']],
+  // A scene and page code
+  ['components index in a scene', 'src/scenes/sceneStage.ts', "export { HeroStage } from '../components'\n", ['no-restricted-imports']],
+  ['App in a scene', 'src/scenes/sceneStage.ts', "export { App } from '../App'\n", ['no-restricted-imports']],
+  ['App.tsx from a nested scene', 'src/scenes/hero/sceneStage.ts', "export { App } from '../../App.tsx'\n", ['no-restricted-imports']],
+  ['page import in a .js scene', 'src/scenes/scene-stage.js', "export { HeroStage } from '../components'\n", ['no-restricted-imports']],
+  ...['../components', '../components/HeroStage', '../App'].map((pagePath) => [
+    `import() of ${pagePath} in a scene`, 'src/scenes/sceneStage.ts', `export const loadPageAsync = () => import('${pagePath}')\n`, ['no-restricted-syntax'],
+  ]),
+  ['import() template of page code', 'src/scenes/sceneStage.ts', 'export const loadPageAsync = () => import(`../components`)\n', ['no-restricted-syntax']],
+  ['import() of a scene file in a scene', 'src/scenes/sceneStage.ts', "export const loadTimelineAsync = () => import('./sceneTimeline')\n", []],
+  ['package path that ends in app', 'src/scenes/sceneStage.ts', "export { initializeApp } from 'firebase/app'\n", []],
+  // Vite names the keys of a plugin, only in its config file
+  ['Vite async hook', 'vite.config.ts', viteHookCode, []],
+  ['other async key in the Vite config', 'vite.config.ts', 'export default { async copyStills() {} }\n', ['no-restricted-syntax']],
+  ['Vite hook name in another file', 'src/sample.ts', viteHookCode, ['no-restricted-syntax']],
   // Denied names and PascalCase parameters
   ...['res', 'data', 'tmp', 'temp', 'val', 'obj', 'arr', 'foo', 'bar'].map((deniedName) => [
     `denied name ${deniedName}`, 'scripts/sample.mjs', `export const ${deniedName} = 1\n`, ['local/denied-name'],
@@ -167,4 +194,5 @@ async function assertSampleRulesAsync([sampleName, filePath, code, expectedRuleI
 }
 
 await Promise.all(samples.map(assertSampleRulesAsync))
+assert.equal(await eslint.isPathIgnored('.github/modernize/sample.js'), true, 'ESLint must skip .github/modernize/')
 console.log(`code-rules-test: ${samples.length} samples passed`)

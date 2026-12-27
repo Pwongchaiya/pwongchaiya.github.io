@@ -37,12 +37,25 @@ const deniedNameRule = {
 }
 
 // A library sets a key such as onClick or onUpdate, so those keys are exempt.
-const asyncNameSelectors = [
+function buildAsyncNameSelectors(exemptKeys) {
+  return [
   'FunctionDeclaration[async=true]:not([id.name=/Async$/])',
   'VariableDeclarator[init.async=true]:not([id.name=/Async$/])',
   "VariableDeclarator:matches([init.callee.name='useCallback'], [init.callee.property.name='useCallback'])[init.arguments.0.async=true]:not([id.name=/Async$/])",
-  'Property[computed=false][value.async=true]:not([key.name=/Async$|^on[A-Z]/]):not([key.value=/Async$|^on[A-Z]/])',
-].map((selector) => ({ selector, message: 'An async function name ends in Async.' }))
+  `Property[computed=false][value.async=true]:not([key.name=${exemptKeys}]):not([key.value=${exemptKeys}])`,
+  ].map((selector) => ({ selector, message: 'An async function name ends in Async.' }))
+}
+const LIBRARY_KEYS = 'Async$|^on[A-Z]'
+const asyncNameSelectors = buildAsyncNameSelectors(`/${LIBRARY_KEYS}/`)
+
+// Vite and Rollup name the keys of a plugin. Only the Vite config can use these names.
+const VITE_HOOKS = [
+  'config', 'configResolved', 'configEnvironment', 'configureServer', 'configurePreviewServer', 'transformIndexHtml',
+  'handleHotUpdate', 'hotUpdate', 'buildApp', 'options', 'buildStart', 'resolveId', 'load', 'transform',
+  'moduleParsed', 'buildEnd', 'renderStart', 'renderChunk', 'augmentChunkHash', 'renderError', 'generateBundle',
+  'writeBundle', 'closeBundle', 'watchChange', 'closeWatcher',
+]
+const viteAsyncNameSelectors = buildAsyncNameSelectors(`/${LIBRARY_KEYS}|^(${VITE_HOOKS.join('|')})$/`)
 
 // Liskov substitution: no class, so no inheritance to break
 const classSelector = { selector: 'ClassDeclaration, ClassExpression', message: 'Use functions, components and hooks. Do not write a class.' }
@@ -53,6 +66,13 @@ const dynamicThreeSelectors = [
   `ImportExpression[source.value=${THREE_MODULE}]`,
   `ImportExpression > TemplateLiteral.source > TemplateElement[value.raw=${THREE_MODULE}]`,
 ].map((selector) => ({ selector, message: 'Only src/scenes/ uses the 3D library.' }))
+
+// A relative path to src/components or src/App. \u002F is a slash, for the same reason as above.
+const PAGE_MODULE = '^\\.{1,2}\\u002F(.*\\u002F)?(components(\\u002F|$)|App(\\.[jt]sx?)?$)'
+const dynamicPageSelectors = [
+  `ImportExpression[source.value=/${PAGE_MODULE}/]`,
+  `ImportExpression > TemplateLiteral.source > TemplateElement[value.raw=/${PAGE_MODULE}/]`,
+].map((selector) => ({ selector, message: 'A scene does not import page code.' }))
 
 // A later entry replaces no-restricted-syntax for the same file, so each entry repeats this list.
 const sharedSyntaxSelectors = [...asyncNameSelectors, classSelector]
@@ -108,7 +128,17 @@ export default [
     },
   },
   {
-    files: ['**/src/scenes/**/*.{ts,tsx}'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [{ group: ['**/components/**'], message: 'A scene does not import page code.' }] }] },
+    files: ['**/src/scenes/**/*.{ts,tsx,js,mjs}'],
+    rules: {
+      'no-restricted-syntax': ['error', ...sharedSyntaxSelectors, ...dynamicPageSelectors],
+      'no-restricted-imports': ['error', { patterns: [
+        { group: ['**/components/**'], message: 'A scene does not import page code.' },
+        { regex: PAGE_MODULE, message: 'A scene does not import page code.' },
+      ] }],
+    },
+  },
+  {
+    files: ['vite.config.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...viteAsyncNameSelectors, classSelector] },
   },
 ]
