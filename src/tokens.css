@@ -1,15 +1,15 @@
 /* Approved tokens (#31). Set colours, font names and timing only in this file. */
-/* Fonts: SIL OFL 1.1, from github.com/google/fonts. Licences are in public/fonts/. */
+/* Fonts: SIL OFL 1.1, from github.com/adobe-fonts/source-sans and github.com/ateliertriay/bricolage. Licences are in public/fonts/. */
 @font-face {
   font-family: 'Bricolage Grotesque';
-  src: url('/fonts/bricolage-grotesque.ttf') format('truetype');
+  src: url('/fonts/bricolage-grotesque.woff2') format('woff2');
   font-weight: 200 800;
   font-stretch: 75% 100%;
   font-display: swap;
 }
 @font-face {
   font-family: 'Source Sans 3';
-  src: url('/fonts/source-sans-3.ttf') format('truetype');
+  src: url('/fonts/source-sans-3.woff2') format('woff2');
   font-weight: 200 900;
   font-display: swap;
 }
