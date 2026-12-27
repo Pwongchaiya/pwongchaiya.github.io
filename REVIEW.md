@@ -10,13 +10,13 @@ Each agent judges one scope. `/code-review` judges all three.
 |---|---|---|
 | `logic` | `reviewer-logic` | Build and live site, ticket criteria, bugs, text before canvas, reduced motion |
 | `security` | `reviewer-security` | Private data, guardrails and tests, weaknesses that an outsider can use |
-| `standards` | `reviewer-standards` | "Touches", content sources, accessibility, dependencies, `code-rules.md`, size, checks, abstractions, nits |
+| `standards` | `reviewer-standards` | "Touches", content sources, design, accessibility, dependencies, `code-rules.md`, size, missing runnable checks, abstractions, nits |
 
 ## Order
 
 1. Read the CI results and the check output first: build, lint, `Closes #N`, "Touches" and `npm run check`.
 2. Then judge only what code cannot test.
-3. Compare the change with each criterion in the ticket.
+3. Only the logic reviewer compares the change with each criterion in the ticket.
 
 ## Severity
 
