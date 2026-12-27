@@ -50,8 +50,9 @@ The script posts a comment review as the machine account. It never approves. If 
 List only the threads that a reviewer verdict names as fixed (D-18). Builders never resolve threads.
 
 ## After bug-fixer
-Plan a `lead-dev` start in the same branch and worktree in these two cases.
-- `bug-fixer` reports `Status: DONE`. `lead-dev` commits the fix and its new check file.
-- `bug-fixer` reports `Status: RETURNED`. `lead-dev` takes the hot fix before other work.
+A `lead-dev` start uses the same branch and worktree.
+- `bug-fixer` reports `Status: DONE`: plan a `lead-dev` start. `lead-dev` commits the fix and its new check file.
+- `bug-fixer` returns a hot fix that needs `src/tokens.css`, `src/App.tsx` or `package.json`: plan a `lead-dev` start. `lead-dev` takes it before other work.
+- Send any other returned bug to `pm`.
 
 Report: first line `Status: DONE` or `Status: BLOCKED`. Then the ticket, the branch name, the builder, the clash result and the commands.
