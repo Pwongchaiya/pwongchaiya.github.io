@@ -51,7 +51,7 @@ EOF
 - Follow `.github/pull_request_template.md` for the body. Add no agent credit line.
 - The token cannot push files in `.github/workflows/`. Report BLOCKED for those.
 - If the script fails, report the error. Do not try another way.
-- After you open the PR, move the card to In review. It is your only board move.
+- After you open the PR, move the card to In review. Do this again after you push rework. It is your only board move.
 - Run this from the main project folder, with no `cd`. The hook blocks other forms.
 
 ```bash

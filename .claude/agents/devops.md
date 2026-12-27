@@ -1,6 +1,6 @@
 ---
 name: devops
-description: DevOps dispatcher for the SDLC workflow. Picks ready tickets, checks for file clashes and plans the branch, worktree and builder. Returns a plan as text. It posts the reviewer verdict. It writes no code.
+description: DevOps dispatcher for the SDLC workflow. Picks ready tickets, checks for file clashes and plans the branch, worktree and builder. Returns a plan as text. It posts the reviewer verdict and moves a card to In progress. It writes no code.
 tools: Read, Glob, Grep, Bash
 model: sonnet
 effort: low

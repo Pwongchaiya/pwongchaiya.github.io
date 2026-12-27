@@ -11,6 +11,7 @@ Board moves: pm runs board-add, fields, and status Backlog or Ready. devops runs
 lead-dev runs status In review. No role may set Priority: the fields JSON is parsed and takes size and agent only.
 lead-dev has no allowlist. Its hook passes every command that does not run gh_post.py (--selftest is free).
 A command that runs gh_post.py must be the exact heredoc form, or it is blocked.
+The exact agent_git.py commit or pr heredoc always passes, so its text may name gh_post.py.
 npm commands take no arguments. git takes plain arguments, but never --output or --ext-diff.
 Any shell operator, redirect, substitution or newline blocks the command.
 One `cd <dir> &&` prefix passes when <dir> is the project folder or a worktree root that git lists for it.
@@ -45,9 +46,20 @@ FIELD_KEYS = {"size", "agent"}  # Priority is the owner's decision
 # a quoted delimiter means bash expands nothing in the body
 GH_POST = re.compile(r"^python \.claude/scripts/gh_post\.py (create|(?:edit|comment|verdict|board-add|status|fields) \d+)"
                      r" <<'EOF'\n([^\r]*)\nEOF$")
-# an interpreter, an import, or the script as the program. Best effort: a variable can still hide the name
-GH_POST_RUN = re.compile(r"(?<![\w.])py(?:thon[\d.]*)?(?:\.exe)?(?![\w.])[^\n;&|]*gh_post|\b(?:import|from)\s+gh_post"
-                         r"|(?:^|[;&|(])[ \t]*[^\s;&|]*/gh_post\.py(?![^\s;&|<])", re.IGNORECASE | re.MULTILINE)
+# an interpreter, an import, or the script as the program. A redirect may hold & or | before the script name.
+# Code from -c, - or a heredoc may name the script on a later line.
+# Best effort: a variable, a glob, a renamed copy, a new Python file or code piped to the interpreter still passes.
+# It can also block a command that only quotes a run, such as echo "python gh_post.py".
+PYTHON_NAME = r"(?<![\w.])py(?:thon[\d.]*)?w?(?:\.exe)?(?![\w.])"
+SAME_COMMAND = r"(?:\d*>&|&>|>\||[^\n;&|])*"
+GH_POST_RUN = re.compile(
+    rf"{PYTHON_NAME}{SAME_COMMAND}gh_post"
+    rf"|{PYTHON_NAME}(?={SAME_COMMAND}?(?:\s-[A-Za-z]*c|\s-(?!\S)|<<))[\s\S]*gh_post"
+    r"|\b(?:import|from)\s+gh_post"
+    r"|(?:^|[;&|(])[ \t]*[^\s;&|]*/gh_post\.py(?![^\s;&|<])", re.IGNORECASE | re.MULTILINE)
+# lead-dev's commit and PR text may name the script. The quoted delimiter means bash runs nothing in the body.
+AGENT_GIT_POST = re.compile(r"""(?:cd (?:"[^"$`\\\n]*"|'[^'\n]*') && )?(?:rtk )?"""
+                            r"""python \.claude/scripts/agent_git\.py (?:commit|pr) <<'EOF'\n([^\r]*)\nEOF""")
 OPERATORS = re.compile(r"[;&|<>`$(){}\n\r\\]")
 GIT_ARGS = re.compile(r"^[\w@./:=,~^-]*$")
 GIT_BAD = ("--output", "--ext-diff")
@@ -91,6 +103,9 @@ def cd_allowed(target: str, project: str) -> bool:
 
 
 def runs_gh_post(command: str) -> bool:
+    git_post = AGENT_GIT_POST.fullmatch(command.strip())
+    if git_post and "EOF" not in git_post.group(1).split("\n"):  # an early EOF would run the rest
+        return False
     text = re.sub(r"""\\\n|[\\'"]""", "", command)  # bash drops these, so gh_po''st is still gh_post
     return bool(GH_POST_RUN.search(text.replace("gh_post.py --selftest", "")))
 
@@ -264,12 +279,13 @@ def board_command(action: str, body: str) -> str:
 
 
 def selftest_board_moves() -> None:
-    move = {status: board_command("status", json.dumps({"status": status}))
-            for status in ("Backlog", "Ready", "In progress", "In review", "Done")}
-    add, size = board_command("board-add", "{}"), board_command("fields", '{"size": "S", "agent": "lead-dev"}')
-    own_commands = {"pm": [add, size, move["Backlog"], move["Ready"]], "devops": [move["In progress"]],
-                    "lead-dev": [move["In review"]]}
-    every_command = [add, size, *move.values()]
+    status_commands = {status: board_command("status", json.dumps({"status": status}))
+                       for status in ("Backlog", "Ready", "In progress", "In review", "Done")}
+    board_add_command = board_command("board-add", "{}")
+    fields_command = board_command("fields", '{"size": "S", "agent": "lead-dev"}')
+    own_commands = {"pm": [board_add_command, fields_command, status_commands["Backlog"], status_commands["Ready"]],
+                    "devops": [status_commands["In progress"]], "lead-dev": [status_commands["In review"]]}
+    every_command = [board_add_command, fields_command, *status_commands.values()]
     for role in [*ALLOW, GUARDED_ROLE]:
         for command in every_command:
             expected = command in own_commands.get(role, [])
@@ -285,20 +301,33 @@ def selftest_board_moves() -> None:
                  ("board-add", '{"priority": "P0"}')]
     for action, body in unparsed:
         assert not allowed(board_command(action, body), "pm"), f"pm should block: {action} {body[:40]!r}"
-    script, in_review = ".claude/scripts/gh_post.py", move["In review"]
+    script, in_review = ".claude/scripts/gh_post.py", status_commands["In review"]
     for command in (f"ls; {in_review}", f"{in_review}\nls", in_review.replace("<<'EOF'", "<<EOF"),
                     in_review.replace("python ", "python -I "), in_review.replace("gh_post", "gh_po''st"),
                     in_review.replace("gh_post", "gh\\_post"), f"echo '{{}}' | python {script} fields 26",
                     f"python3 {script} fields 26 < card.json", f"./{script} fields 26", f"ls && {script} fields 26",
                     f"python -c 'import gh_post'", f"python \\\n{script} fields 26",
-                    f"python {script} --selftest; python {script} fields 26", f"py -m gh_post fields 26"):
+                    f"python {script} --selftest; python {script} fields 26", f"py -m gh_post fields 26",
+                    f"python 2>&1 {script} fields 26", f"python &>log.txt {script} fields 26",
+                    f"python >| log.txt {script} fields 26", f"pythonw {script} fields 26", f"pyw {script} fields 26",
+                    f'python -c "import sys; import runpy; runpy.run_path(\'{script}\')"',
+                    f'python -c "\nimport runpy\nrunpy.run_path(\'{script}\')\n"',
+                    'python -c "import sys, gh_post"',
+                    f"python - <<'EOF'\nimport runpy\nrunpy.run_path('{script}')\nEOF",
+                    f"python <<EOF\nimport runpy\nrunpy.run_path('{script}')\nEOF",
+                    f"python .claude/scripts/agent_git.py commit <<'EOF'\n{{}}\nEOF\npython {script} fields 26",
+                    f"python .claude/scripts/agent_git.py commit <<'EOF'\n{{}}\nEOF\npython {script} fields 26\nEOF"):
         assert not allowed(command, GUARDED_ROLE), f"lead-dev should block: {command!r}"
     for command in ("npm run build && git status | tail -3", "rm -rf dist; echo $(date) > out.txt",
                     f"cat {script} | head", f"grep -n status {script}", f"cd /tmp && python {script} --selftest 2>&1",
                     "python .claude/scripts/agent_git.py commit <<'EOF'\n"
-                    f'{{"message": "m", "files": ["{script}"]}}\nEOF'):
+                    f'{{"message": "m", "files": ["{script}"]}}\nEOF',
+                    f"python .claude/scripts/agent_git.py commit <<'EOF'\n"
+                    f'{{"message": "Run python {script} status", "files": []}}\nEOF',
+                    f'cd "C:/trees/26" && rtk python .claude/scripts/agent_git.py pr <<\'EOF\'\n'
+                    f'{{"title": "t", "body": "- python {script} status 26\\n- import gh_post"}}\nEOF'):
         assert allowed(command, GUARDED_ROLE), f"lead-dev should run: {command!r}"
-    selftest_main_guarded(move["In review"])
+    selftest_main_guarded(status_commands["In review"])
 
 
 def selftest_main_guarded(in_review: str) -> None:
