@@ -1,5 +1,9 @@
-/.github/        @pwongchaiya
-/.claude/        @pwongchaiya
-/evals/          @pwongchaiya
-/REVIEW.md       @pwongchaiya
-/CLAUDE.md       @pwongchaiya
+/.github/           @pwongchaiya
+/.claude/           @pwongchaiya
+/evals/             @pwongchaiya
+/REVIEW.md          @pwongchaiya
+/CLAUDE.md          @pwongchaiya
+/scripts/           @pwongchaiya
+/check-limits.json  @pwongchaiya
+/package.json       @pwongchaiya
+/package-lock.json  @pwongchaiya
