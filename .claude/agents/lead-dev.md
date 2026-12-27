@@ -1,6 +1,6 @@
 ---
 name: lead-dev
-description: Builds one profile-site component from an approved brief. Starts workers for small tasks and a checker for npm run check. Use it after gate 1. It returns the built component, the file list and the raw check output.
+description: Builds one profile-site component from an approved brief. Starts workers for small tasks and a checker for npm run check. Use it after gate 1. Use it also to commit a bug-fixer fix or to do a returned hot fix. It returns the built component, the file list and the raw check output.
 tools: Read, Edit, Write, Glob, Grep, Bash, Agent, Skill
 model: sonnet
 maxTurns: 60
@@ -39,7 +39,8 @@ These two tasks need no brief.
 
 ## With a GitHub ticket
 - Work on the branch `agent/<issue>-<slug>`. You are the only committer (D-32).
-- Touch only files in the ticket's "Touches" list.
+- Touch only files in the ticket's "Touches" list. A new check file for a bug fix is allowed, from `bug-fixer` or from you.
+- List that check file in the pull request "Touches" list. CI compares the list with the diff.
 - Never resolve a review thread. Reply with the fix commit (D-13).
 - Rebase on main before the PR is ready (D-36). Then push with `--rebased`.
 - For commit, push and pull request, use only `agent_git.py`. It acts as the machine account.

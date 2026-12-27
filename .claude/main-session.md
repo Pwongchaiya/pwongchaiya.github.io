@@ -12,8 +12,9 @@ python .claude/scripts/session_start.py
 
 - It prints the account, the board lists, the open pull requests and the stale claims.
 - A claim is stale after 24 hours with no progress comment.
+- A claim with no progress comment gets no age check. The snapshot lists it at once, even if it is new.
 - The snapshot leaves out outsider items.
-- It only reads GitHub. The machine token stays inside the script process.
+- It only reads GitHub. The script does not print the machine token. Its `gh` child processes inherit the token.
 - On failure it exits 1 and prints no snapshot. Report the error to the owner.
 
 ## Start agents
@@ -34,6 +35,7 @@ The main session starts `pm`, `devops`, the builders and `reviewer`. Use the Age
 
 - Use one branch, one worktree and one builder per ticket. The branch is `agent/<issue>-<slug>`.
 - Do not use `isolation: worktree`.
+- The main session runs the worktree commands that `devops` returns. Then it starts the builder.
 - Do not start a claimed ticket. The owner confirms before a stale claim is freed.
 - Do not run two tickets together when their "Touches" lists overlap. Count tickets in In review.
 - Run a ticket alone when it touches `src/tokens.css`, `src/App.tsx` or `package.json`.
