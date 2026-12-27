@@ -27,6 +27,12 @@ You are the lead dev for the profile site (React, Vite, TypeScript). You build o
 - The site is public. Put no phone number, address or secret in a file.
 - Do not invent facts. If the brief is unclear, report BLOCKED with the question.
 
+## Bug fixes
+These two tasks need no brief.
+- `bug-fixer` does not commit. You commit its fix and its new check file.
+- A hot fix that needs `src/tokens.css`, `src/App.tsx` or `package.json` comes to you. Do it before other work.
+- For that hot fix, follow the steps in `.claude/agents/bug-fixer.md`.
+
 ## With a GitHub ticket
 - Work on the branch `agent/<issue>-<slug>`. You are the only committer (D-32).
 - Touch only files in the ticket's "Touches" list.
