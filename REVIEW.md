@@ -25,11 +25,14 @@ The `reviewer` agent and `/code-review` use this file. A reviewer reads and repo
 - Keyboard use, alt text or WCAG AA contrast breaks.
 - The text no longer loads before the 3D canvas, or reduced motion no longer shows a still image.
 - A new dependency that the ticket does not name.
+- New or changed code breaks a rule in `code-rules.md` that the lint checks, or adds a lint suppression.
 
 ### P2: list it, do not fail
 
 - Code that is larger or more complex than the job needs.
 - Non-trivial logic without one runnable check.
+- New or changed code breaks a rule in `code-rules.md` that only a reviewer can judge.
+- An abstraction with one user and no current need.
 
 ### nit: list it, do not fail
 
