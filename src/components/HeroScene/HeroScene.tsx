@@ -10,9 +10,10 @@ const FIRST_INPUT_EVENTS = ['scroll', 'touchstart', 'pointermove', 'keydown']
 const TEXT_ALTERNATIVE =
   'Illustration: many duplicate data points collapse into a few clean ones. Below them, 13 blocks lock into one line. One block has the accent colour. It marks the single hotfix.'
 
-// False with reduced motion or without WebGL 2, which three.js needs.
-function canShowMotion() {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
+
+// False without WebGL 2, which three.js needs.
+function hasWebglSupport() {
   const context = document.createElement('canvas').getContext('webgl2')
   context?.getExtension('WEBGL_lose_context')?.loseContext()
   return context !== null
@@ -49,7 +50,25 @@ function useSceneOnFirstInput(isEnabled: boolean, onFail: () => void) {
   return { hasInput, SceneA: loadedScene?.SceneA }
 }
 
-// The stills have alt="", because the text alternative is always next to them.
+// True with reduced motion or without WebGL. Follows the setting after load, and each change calls onChange.
+function useIsMotionBlocked(onChange: () => void) {
+  const [hasWebgl] = useState(hasWebglSupport)
+  const [isReducedMotion, setIsReducedMotion] = useState(() => window.matchMedia(REDUCED_MOTION_QUERY).matches)
+
+  useEffect(() => {
+    const query = window.matchMedia(REDUCED_MOTION_QUERY)
+    const handleChange = () => {
+      setIsReducedMotion(query.matches)
+      onChange()
+    }
+    query.addEventListener('change', handleChange)
+    return () => query.removeEventListener('change', handleChange)
+  }, [onChange])
+
+  return isReducedMotion || !hasWebgl
+}
+
+// The stills have alt="",because the text alternative is always next to them.
 function StillImage({ isSettled }: { isSettled: boolean }) {
   if (isSettled) return <img src="/stills/hero-still.webp" alt="" decoding="async" width={1600} height={900} />
   return (
@@ -62,10 +81,12 @@ function StillImage({ isSettled }: { isSettled: boolean }) {
 
 export default function HeroScene() {
   const sectionRef = useRef<HTMLElement>(null)
-  const [canAnimate] = useState(canShowMotion)
   const [hasFailed, setHasFailed] = useState(false)
   const [sceneState, setSceneState] = useState<SceneState | null>(null)
-  const isStill = !canAnimate || hasFailed
+  // A new canvas starts from the start state, so the old state is dropped.
+  const resetSceneState = useCallback(() => setSceneState(null), [])
+  const isMotionBlocked = useIsMotionBlocked(resetSceneState)
+  const isStill = isMotionBlocked || hasFailed
   const handleFail = useCallback(() => setHasFailed(true), [])
   const { hasInput, SceneA } = useSceneOnFirstInput(!isStill, handleFail)
 

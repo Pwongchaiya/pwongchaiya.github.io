@@ -8,6 +8,8 @@ const STILL_VIEWPORT = { width: 1280, height: 800 };
 const SCENE_VIEWPORT_HEIGHT = 1000;
 const SCENE_WIDTHS = [360, 1280];
 const STILL_PATH_SUFFIX = '/stills/hero-still.webp';
+// The block queue makes a jump to the bottom take about 4.8 s. Without the queue it takes about 2.4 s.
+const MIN_SETTLE_MS = 4500;
 
 // Writes one reason line to stderr.
 function reportReason(label, message) {
@@ -151,7 +153,19 @@ async function checkStillBlockedAsync(previewUrl) {
   }
 }
 
+// Reduced motion on after load shows the still with no reload. Off again brings the canvas back at its start state.
+async function followsReducedMotionChangeAsync(page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const isStillSettled = await hasSettledStillAsync(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.locator('.hero-stage canvas').waitFor();
+  await page.locator('.hero-stage img').waitFor({ state: 'detached' });
+  await page.locator('[data-scene="start"]').waitFor();
+  return isStillSettled;
+}
+
 // Scene at one width: the stage is empty at load, a pointer move loads it, scrolling changes the canvas, and the page does not scroll sideways.
+// After a jump to the bottom the blocks lock in a queue. Then the reduced motion setting changes.
 async function checkSceneAWidthAsync(previewUrl, checksDir, width) {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -171,15 +185,22 @@ async function checkSceneAWidthAsync(previewUrl, checksDir, width) {
     await canvas.waitFor();
     await page.locator('.hero-stage img').waitFor({ state: 'detached' });
     const before = await canvas.screenshot();
+    const jumpedAtMs = Date.now();
     await scrollToBottomAsync(page);
     await page.locator('[data-scene="settled"]').waitFor();
+    const settleMs = Date.now() - jumpedAtMs;
+    if (settleMs < MIN_SETTLE_MS) reportReason(`scene-a ${width}`, `settled after ${settleMs} ms`);
     const after = await canvas.screenshot();
     await page.screenshot({ path: path.join(checksDir, `scene-a-${width}.png`) });
     const ariaHidden = await canvas.getAttribute('aria-hidden');
     const hasNoHorizontalScroll = await page.evaluate(
       () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     );
-    return hasEmptyStageAtLoad && !before.equals(after) && ariaHidden === 'true' && hasNoHorizontalScroll;
+    const hasFollowedMotionChange = await followsReducedMotionChangeAsync(page);
+    return (
+      hasEmptyStageAtLoad && !before.equals(after) && ariaHidden === 'true' && hasNoHorizontalScroll &&
+      settleMs >= MIN_SETTLE_MS && hasFollowedMotionChange
+    );
   } finally {
     await browser.close().catch(() => {});
   }

@@ -10,7 +10,7 @@ const STILLS_DIR = path.join(ROOT, 'public', 'stills')
 const PORT = 4174
 const MAX_BYTES = 60000
 const WAIT_MS = 30000
-const WEBP_QUALITIES = [0.9, 0.8, 0.7, 0.6, 0.5]
+const WEBP_QUALITIES = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3]
 // Each viewport times its scale gives a stage of 1600 x 900. Under 640 px the scene has 120 points.
 const STILLS = [
   { file: 'hero-start.webp', width: 1600, height: 1200, scale: 1, isSettled: false },
