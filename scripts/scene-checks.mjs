@@ -164,6 +164,18 @@ async function followsReducedMotionChangeAsync(page) {
   return isStillSettled;
 }
 
+// Reduced motion on at load, then off with no input: the change counts as the first input, so the canvas loads.
+async function loadsSceneOnMotionChangeAsync(browser, previewUrl, width) {
+  const page = await openPageAsync(browser, {
+    viewport: { width, height: SCENE_VIEWPORT_HEIGHT },
+    reducedMotion: 'reduce',
+  });
+  await page.goto(previewUrl, { waitUntil: 'networkidle' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.locator('.hero-stage canvas').waitFor();
+  return true;
+}
+
 // Scene at one width: the stage is empty at load, a pointer move loads it, scrolling changes the canvas, and the page does not scroll sideways.
 // After a jump to the bottom the blocks lock in a queue. Then the reduced motion setting changes.
 async function checkSceneAWidthAsync(previewUrl, checksDir, width) {
@@ -196,7 +208,8 @@ async function checkSceneAWidthAsync(previewUrl, checksDir, width) {
     const hasNoHorizontalScroll = await page.evaluate(
       () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     );
-    const hasFollowedMotionChange = await followsReducedMotionChangeAsync(page);
+    const hasFollowedMotionChange =
+      (await followsReducedMotionChangeAsync(page)) && (await loadsSceneOnMotionChangeAsync(browser, previewUrl, width));
     return (
       hasEmptyStageAtLoad && !before.equals(after) && ariaHidden === 'true' && hasNoHorizontalScroll &&
       settleMs >= MIN_SETTLE_MS && hasFollowedMotionChange

@@ -23,8 +23,14 @@ function useSceneOnFirstInput(isEnabled: boolean, onFail: () => void) {
   const [hasInput, setHasInput] = useState(false)
   const [loadedScene, setLoadedScene] = useState<{ SceneA: Scene } | null>(null)
 
+  // True after the scene was off. Only a settings change turns it on again, and that counts as the first input.
+  const wasDisabled = useRef(false)
+
   useEffect(() => {
-    if (!isEnabled) return
+    if (!isEnabled) {
+      wasDisabled.current = true
+      return
+    }
     const loadSceneAsync = async () => {
       try {
         const sceneModule = await import('../../scenes/SceneA')
@@ -43,7 +49,7 @@ function useSceneOnFirstInput(isEnabled: boolean, onFail: () => void) {
     }
     FIRST_INPUT_EVENTS.forEach((eventName) => window.addEventListener(eventName, handleFirstInput, { passive: true }))
     // A reload can restore the scroll position before this listener exists.
-    if (window.scrollY > 0) handleFirstInput()
+    if (window.scrollY > 0 || wasDisabled.current) handleFirstInput()
     return removeInputListeners
   }, [isEnabled, onFail])
 
@@ -68,7 +74,7 @@ function useIsMotionBlocked(onChange: () => void) {
   return isReducedMotion || !hasWebgl
 }
 
-// The stills have alt="",because the text alternative is always next to them.
+// The stills have alt="", because the text alternative is always next to them.
 function StillImage({ isSettled }: { isSettled: boolean }) {
   if (isSettled) return <img src="/stills/hero-still.webp" alt="" decoding="async" width={1600} height={900} />
   return (
