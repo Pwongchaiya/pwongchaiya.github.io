@@ -7,7 +7,7 @@ Anything the hook cannot read as such a chain asks. So does a hook error.
 A lone & always asks.
 In a protected working folder, every command that is not a read asks.
 Two more forms do not ask (#76). Both may use one <<'EOF' heredoc, whose body is data.
-1. agent_git.py and gh_post.py, run from a folder whose scripts match the main checkout.
+1. agent_git.py, gh_post.py and gh_read.py (list, issue N, pr N), run from a folder whose scripts match the main checkout.
    The hook deletes the .pyc cache of those scripts first, so a planted cache cannot load.
    Only cat with a quoted heredoc may pipe into a script. echo asks, because it can expand a glob.
    A script call is matched word for word, so an unquoted * ? [ on it asks.
@@ -46,7 +46,7 @@ FIND_WRITE_ACTIONS = ("-delete", "-exec", "-ok", "-fprint", "-fls")
 
 
 # A script run or a memory write. See needs_ask.
-SCRIPT_NAME = re.compile(r"(?:agent_git|gh_post)\.py", re.IGNORECASE)
+SCRIPT_NAME = re.compile(r"(?:agent_git|gh_post|gh_read)\.py", re.IGNORECASE)
 SCRIPTS_FOLDER = ".claude/scripts"
 CHECKED_SCRIPTS = ("agent_git.py", "gh_post.py", "gh_read.py")
 AGENT_GIT_COMMANDS = ("commit", "push", "pr")
@@ -156,6 +156,9 @@ def is_script_call(words: list[str]) -> bool:
         return True
     if len(words) == 3 and words[:2] == ["python", f"{SCRIPTS_FOLDER}/agent_git.py"]:
         return words[2] in AGENT_GIT_COMMANDS  # "push --rebased" has 4 words
+    if words[:2] == ["python", f"{SCRIPTS_FOLDER}/gh_read.py"]:  # board and --selftest ask
+        is_numbered_read = len(words) == 4 and words[2] in ("issue", "pr")
+        return words[2:] == ["list"] or (is_numbered_read and re.fullmatch(r"[0-9]+", words[3]) is not None)
     return (
         len(words) == 4
         and words[:2] == ["python", f"{SCRIPTS_FOLDER}/gh_post.py"]
@@ -377,11 +380,36 @@ def selftest_scripts() -> None:
             f"rm x | {post} create",
             f"python x.py | {post} create",
         ]
+        gh_read = "python .claude/scripts/gh_read.py"
+        skip += [f"{gh_read} list", f"{gh_read} issue 62", f"{gh_read} pr 12 | head", f'cd "{worktree}" && {gh_read} list']
+        ask += [
+            f"{gh_read} board",
+            f"{gh_read} --selftest",
+            f"{gh_read}",
+            f"{gh_read} list x",
+            f"{gh_read} issue",
+            f"{gh_read} issue x",
+            f"{gh_read} issue 62 63",
+            f"{gh_read} issue *",
+            f"{gh_read} pr 1?",
+            f"{gh_read} list > x",
+            f"{gh_read} list; rm x",
+            f"{gh_read} list && rm .claude/x",
+            f"cat .env | {gh_read} list",
+            "python scripts/gh_read.py list",
+            "python /tmp/gh_read.py list",
+            f"python {main_root}/.claude/scripts/gh_read.py list",
+            f'cd "{changed}" && {gh_read} list',
+            f'cd "{planted}" && {gh_read} list',
+            f"cd /tmp/x && {gh_read} list",
+        ]
         for command in skip:
             assert not needs_ask(command, main_root, roots), f"should not ask: {command}"
         for command in ask:
             assert needs_ask(command, main_root, roots), f"should ask: {command}"
         assert not needs_ask(f"{agent_git} push", worktree, roots)
+        for cwd in ("", "/tmp/x", planted):
+            assert needs_ask(f"{gh_read} list", cwd, roots), f"gh_read should ask in {cwd}"
         for cwd in ("", "/tmp/x", changed, planted, main_root + "/.claude"):
             assert needs_ask(f"{agent_git} push", cwd, roots), f"should ask in {cwd}"
         compiled_file = Path(worktree, SCRIPTS_FOLDER, "__pycache__", "gh_read.cpython-312.pyc")
