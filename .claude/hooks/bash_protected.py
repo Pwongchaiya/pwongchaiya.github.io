@@ -9,7 +9,8 @@ In a protected working folder, every command that is not a read asks.
 Two more forms do not ask (#76). Both may use one <<'EOF' heredoc, whose body is data.
 1. agent_git.py and gh_post.py, run from a folder whose scripts match the main checkout.
    The hook deletes the .pyc cache of those scripts first, so a planted cache cannot load.
-   Only echo, or cat with a quoted heredoc, may pipe into a script.
+   Only cat with a quoted heredoc may pipe into a script. echo asks, because it can expand a glob.
+   A script call is matched word for word, so an unquoted * ? [ on it asks.
    gh_post.py fields must show a JSON body with size and agent only. Priority asks.
 2. A write to a Claude memory folder. A quoted or escaped ~ is not the home folder.
 Limits: the main checkout is trusted as it is. Its scripts are not compared with git.
@@ -199,13 +200,9 @@ def is_safe_script_input(
     body = None
     producer_index = pipe_producers.get(call_index)
     if producer_index is not None:
-        producer_words = chain[producer_index]
-        if producer_words == ["cat"] and heredoc_index == producer_index:
-            body = heredoc_body
-        elif producer_words[0] == "echo":
-            body = producer_words[1] if len(producer_words) == 2 else None
-        else:
+        if chain[producer_index] != ["cat"] or heredoc_index != producer_index:
             return False
+        body = heredoc_body
     if heredoc_index == call_index:  # a heredoc replaces the pipe
         body = heredoc_body
     if chain[call_index][2] != "fields":
@@ -300,18 +297,15 @@ def selftest_scripts() -> None:
         skip = [f"{agent_git} {action}" for action in AGENT_GIT_COMMANDS]
         skip += [f"{post} create"] + [f"{post} {action} 12" for action in NUMBERED_POST_COMMANDS if action != "fields"]
         skip += [
-            f"""echo '{{"size": "S"}}' | {post} fields 12""",
             f"""{post} fields 12 <<'EOF'\n{{"agent": "worker"}}\nEOF""",
             f"""cat <<'EOF' | {post} fields 12\n{{"size": "S"}}\nEOF""",
-            f"""echo '{{}}' |\n{post} create""",
         ]
         skip += [
             f'cd "{worktree}" && {agent_git} push',
             f"cd '{worktree}' && {post} create <<'EOF'\n{body}",
             f"{post} comment 12 <<'EOF'\n{body}\n",
             f"cat <<'EOF' | {post} create\n{body}",
-            f"""echo '{{"body": "rm > x"}}' | {post} create""",
-            f"""echo '{{}}' | {post} create 2>&1 | head""",
+            f"cat <<'EOF' | {post} create 2>&1 | head\n{body}",
         ]
         ask = [
             f'cd "{main_root}" && ls & {agent_git} push',
@@ -325,6 +319,17 @@ def selftest_scripts() -> None:
             f"cat | {post} create",
             f"cat .env <<'EOF' | {post} create\n{body}",
             f"cat <<'EOF'; cat .env | {post} create\n{body}",
+            f"""echo '{{"size": "S"}}' | {post} fields 12""",
+            f"""echo '{{}}' |\n{post} create""",
+            f"""echo '{{"body": "rm > x"}}' | {post} create""",
+            f"""echo '{{}}' | {post} create 2>&1 | head""",
+            f"""echo '{{"body":"' /c/Users/x/Documents/* '"}}' | {post} create""",
+            f"""echo '{{}}' | {post} create <<'EOF'\n{body}""",
+            f"{post} create *",
+            f"{post} comment 12 *",
+            f"{post} comment 1?",
+            f"{post} creat[e]",
+            f"{agent_git} pus?",
             f"echo x | head | {post} create",
             f"cat .env |\n{post} create",
             f"cat .env | {agent_git} pr",
