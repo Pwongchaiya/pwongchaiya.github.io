@@ -5,6 +5,7 @@ Env: PR_NUMBER, GITHUB_REPOSITORY, GH_TOKEN (read only), APPROVE_TOKEN (the App 
 Without an option, the reviewer App approves on the verdict alone.
 With --devops, the devops App approves only when the PR is ready to merge and not escalated (#99).
 It reads the PR, its reviews, files, check runs, threads and ticket. No comment text reaches it.
+GitHub code owner review protects the guarded files. The Escalated line lists security findings only.
 An error stops the script with no approval.
 A verdict counts only from the agent account. The format is the one that gh_post.py writes.
 """
@@ -15,6 +16,8 @@ import os
 import re
 import subprocess
 import sys
+
+from pr_checks import check_touches  # the CI "Touches" check, in the same folder
 
 VERDICT_AUTHOR = "pwongchaiya-agent"
 VERDICT_MARKER = re.compile(r"<!-- sdlc v1 agent:devops kind:verdict ref:#([0-9]+) head:([0-9a-f]{40}) -->")
@@ -73,12 +76,15 @@ def find_escalation_refusal(reviews):
     return None
 
 
-def read_touches_entries(ticket_body):
+def read_touches_list(ticket_body):
+    """Return the ticket list as the PR section that the CI check reads, or None if it is empty."""
     visible_body = re.sub(r"<!--.*?-->", "", (ticket_body or "").replace("\r\n", "\n"), flags=re.DOTALL)
     section = TOUCHES_SECTION.search(visible_body)
     section_lines = [line.strip() for line in section.group(1).splitlines()] if section else []
-    entries = [line[2:].strip().strip("`").removeprefix("./") for line in section_lines if line.startswith(("- ", "* "))]
-    return [entry for entry in entries if entry]
+    # The ticket form asks for one path per line, so a bullet is optional here.
+    entries = [line[2:] if line.startswith(("- ", "* ")) else line for line in section_lines]
+    listed_entries = ["- " + entry.strip() for entry in entries if entry.strip().strip("`")]
+    return "\n".join(["## Touches", *listed_entries]) if listed_entries else None
 
 
 def find_touches_refusal(call_api, pull_request):
@@ -90,8 +96,8 @@ def find_touches_refusal(call_api, pull_request):
     trusted_logins = (VERDICT_AUTHOR, repository.split("/")[0].lower())
     if "pull_request" in ticket or ((ticket.get("user") or {}).get("login") or "").lower() not in trusted_logins:
         return "the linked ticket is not an issue by the agent account or the owner"
-    entries = read_touches_entries(ticket["body"])
-    if not entries:
+    touches_list = read_touches_list(ticket["body"])
+    if not touches_list:
         return "the linked ticket has no Touches list"
     file_pages = call_api(["--paginate", "--slurp", f"repos/{repository}/pulls/{pull_request['number']}/files"], "GH_TOKEN")
     changed_files = [changed_file for page in file_pages for changed_file in page]
@@ -100,10 +106,9 @@ def find_touches_refusal(call_api, pull_request):
     # A rename has two paths, and both must be listed.
     changed_paths = [changed_file[key] for changed_file in changed_files
                      for key in ("filename", "previous_filename") if key in changed_file]
-    for path in changed_paths:
-        if not any(path == entry or (entry.endswith("/") and path.startswith(entry)) for entry in entries):
-            return "a changed file is not in the Touches list: " + ascii(path)
-    return None
+    # ascii keeps a file name from writing its own line into the workflow log.
+    touches_error = check_touches(touches_list, changed_paths)
+    return "the Touches check failed: " + ascii(touches_error) if touches_error else None
 
 
 def find_branch_refusal(call_api, pull_request):
@@ -141,7 +146,7 @@ def find_thread_refusal(call_api, pull_request):
 
 
 def find_devops_refusal(call_api, pull_request, reviews):
-    """Conditions 2 to 6 of ticket #99. Condition 1 is find_refusal."""
+    """Ticket #99 conditions 6, 5, 3, 2 and 4, in that order. Condition 1 is find_refusal."""
     return (find_escalation_refusal(reviews)
             or find_touches_refusal(call_api, pull_request)
             or find_branch_refusal(call_api, pull_request)
@@ -236,6 +241,8 @@ def selftest_devops(make_review):
 
     assert is_devops_approved()
     assert is_devops_approved(ticket_login="Pwongchaiya")
+    for touches_lines in ("- a.py\n- docs", "a.py\n`docs`", "* ./a.py\n\n- `./docs/`", "```\na.py\ndocs\n```"):
+        assert is_devops_approved(ticket="### Facts: Touches\n\n" + touches_lines), touches_lines
     refused_changes = {
         "1 verdict": [{"reviews": []}, {"reviews": [make_verdict(verdict="FAILED")]}],
         "2 CI": [{"checks": [], "check_count": 0}, {"check_count": 3},
@@ -247,6 +254,10 @@ def selftest_devops(make_review):
         "5 Touches": [{"files": [[{"filename": "b.py"}]], "file_count": 1},
                       {"files": [[{"filename": "a.py", "previous_filename": "old.py"}]], "file_count": 1},
                       {"files": [[{"filename": "docs-old/x"}]], "file_count": 1},
+                      {"files": [[{"filename": "docs-old/x"}]], "file_count": 1,
+                       "ticket": "### Facts: Touches\ndocs"},
+                      {"ticket": "### Facts: Touches\n\n_No response_"},
+                      {"ticket": "### Facts: Touches\n\n### Facts: Size\na.py"},
                       {"file_count": 3}, {"head_ref": "owner/x"}, {"ticket_login": "someone"},
                       {"ticket": "no list"}, {"ticket": None},
                       {"ticket": "### Facts: Touches\n<!--\n- a.py\n- docs/\n-->"}],
