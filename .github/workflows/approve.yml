@@ -33,6 +33,7 @@ jobs:
           app-id: ${{ secrets.REVIEWER_APP_ID }}
           private-key: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
           permission-pull-requests: write
+          permission-contents: write
       - run: python3 .github/scripts/approve.py
         env:
           GH_TOKEN: ${{ github.token }}
