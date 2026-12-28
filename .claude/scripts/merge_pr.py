@@ -5,6 +5,7 @@ usage: merge_pr.py N | --selftest
 The conditions are those of ticket #62. Anything that cannot be read stops the script with no merge.
 The review, check, thread and branch rules come from .github/scripts/approve.py.
 The merge call names the checked head, so GitHub refuses it if a push came in between.
+The PR title becomes the commit title, so a CI skip marker or an agent credit line in it refuses the merge.
 Self-check: python .claude/scripts/merge_pr.py --selftest
 """
 import base64
@@ -18,6 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", ".github", "scripts")]
 import approve  # noqa: E402
+from agent_git import CREDIT  # noqa: E402
 from gh_post import load_bot_environment  # noqa: E402
 
 REPOSITORY = "Pwongchaiya/pwongchaiya.github.io"
@@ -27,6 +29,8 @@ DEVOPS_APP = "pwong-devops-approver[bot]"
 DECISIVE_STATES = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")  # a comment review changes no decision
 # "/dir/", "/file" and "*" inside one name. Any other CODEOWNERS form refuses the merge.
 OWNED_PATTERN = re.compile(r"/(?:[\w.*-]+/)*[\w.*-]+/?")
+# GitHub skips the workflows of a commit with one of these, so main would not be checked or deployed.
+CI_SKIP_MARKER = re.compile(r"\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]|skip-checks:", re.IGNORECASE)
 STATE_QUERY = """query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){pullRequest(number:$number){mergeStateStatus headRefOid baseRefName}}}"""
 
@@ -64,16 +68,16 @@ def find_approval_refusal(reviews, head_sha, needs_owner):
     """Return why the reviews do not allow a merge, or None. Reviews are oldest first."""
     latest_decisions = {}
     for review in reviews:
-        login = (review.get("user") or {}).get("login")
+        login = ((review.get("user") or {}).get("login") or "").lower()
         if review["state"] not in DECISIVE_STATES:
             continue
-        if login in (REVIEWER_APP, DEVOPS_APP) and review["state"] == "DISMISSED" and review["commit_id"] == head_sha:
+        if login in (REVIEWER_APP.lower(), DEVOPS_APP.lower()) and review["state"] == "DISMISSED" and review["commit_id"] == head_sha:
             return "an App approval on the head is dismissed"
         latest_decisions[login] = (review["state"], review["commit_id"])
     if any(state == "CHANGES_REQUESTED" for state, _ in latest_decisions.values()):
         return "a review requests changes"
     for login in (REVIEWER_APP, OWNER_LOGIN if needs_owner else DEVOPS_APP):
-        if latest_decisions.get(login) != ("APPROVED", head_sha):
+        if latest_decisions.get(login.lower()) != ("APPROVED", head_sha):
             return f"no approval of the head by {login}"
     return None
 
@@ -86,6 +90,10 @@ def find_merge_refusal(call_api, pull_request, pr_number):
         return "the PR is a draft"
     if pull_request["base"]["repo"]["full_name"] != REPOSITORY:
         return "the PR is not for this repository"
+    if CI_SKIP_MARKER.search(pull_request["title"]):
+        return "the PR title holds a CI skip marker"
+    if CREDIT.search(pull_request["title"]):
+        return "the PR title holds an agent credit line"
     head_sha = pull_request["head"]["sha"]
     review_pages = call_api(["--paginate", "--slurp", f"repos/{REPOSITORY}/pulls/{pr_number}/reviews"], "GH_TOKEN")
     reviews = [review for page in review_pages for review in page]
@@ -122,6 +130,7 @@ def merge_pull_request(pr_number, call_api=approve.call_github):
     head_sha = pull_request["head"]["sha"]
     merge_request = {"sha": head_sha, "merge_method": "squash",
                      "commit_title": pull_request["title"], "commit_message": ""}
+    print(f"Commit title for #{pr_number}: {ascii(pull_request['title'])}")  # ascii: any console can print it
     merge_result = call_api(["-X", "PUT", pull_path + "/merge", "--input", "-"], "GH_TOKEN", json.dumps(merge_request))
     if merge_result.get("merged") is not True:
         print(f"No merge of #{pr_number}: GitHub did not confirm it. Check the PR.")
@@ -153,7 +162,7 @@ def selftest():
                   "review_pages": [[verdict, reviewer], [devops]],
                   "files": [[{"filename": "src/a.ts"}], [{"filename": "docs/package.json"}]], "file_count": 2,
                   "codeowners": codeowners, "merge_state": "CLEAN", "later_head": head_sha, "later_base": "main",
-                  "merged": True, "failing_path": None, **changes}
+                  "merged": True, "failing_path": None, "title": "A title", **changes}
         merge_requests = []
 
         def call_fake_api(arguments, token_name, request_body=None):
@@ -189,7 +198,7 @@ def selftest():
             if path.endswith("/contents/.github/CODEOWNERS?ref=main"):
                 return {"content": base64.encodebytes(github["codeowners"].encode()).decode()}
             assert path == f"repos/{REPOSITORY}/pulls/7", path
-            return {"number": 7, "title": "A title", "state": github["state"], "draft": github["draft"],
+            return {"number": 7, "title": github["title"], "state": github["state"], "draft": github["draft"],
                     "changed_files": github["file_count"], "head": {"sha": head_sha},
                     "base": {"ref": github["base_ref"], "repo": {"full_name": github["repository"]}}}
 
@@ -202,7 +211,8 @@ def selftest():
                 return False
         if merge_requests and github["merged"]:
             assert merge_requests == [{"sha": head_sha, "merge_method": "squash",
-                                       "commit_title": "A title", "commit_message": ""}], merge_requests
+                                       "commit_title": github["title"], "commit_message": ""}], merge_requests
+            assert f"Commit title for #7: {ascii(github['title'])}" in output.getvalue()
         assert is_done or not merge_requests or not github["merged"], output.getvalue()
         return is_done
 
@@ -220,7 +230,13 @@ def selftest():
     assert is_merged(**with_reviews(make_review(DEVOPS_APP, "DISMISSED", old_sha), verdict, reviewer, devops))
     assert is_merged(**with_reviews(escalated, make_verdict(), reviewer, owner))
     assert is_merged(**guarded, **with_reviews(verdict, reviewer, owner))
+    assert is_merged(**guarded, **with_reviews(verdict, make_review(REVIEWER_APP.upper()),
+                                               make_review(OWNER_LOGIN.lower())))
+    assert is_merged(title="Skip the CI cache \u2192 faster")
     refused_changes = {
+        "title": [{"title": f"A title {marker}"} for marker in
+                  ("[skip ci]", "[CI Skip]", "[no ci]", "[skip actions]", "[actions skip]", "skip-checks: true",
+                   "Co-Authored-By: a", "Generated with X", "\U0001F916")],
         "1 state": [{"state": "closed"}, {"draft": True}, {"draft": None}, {"base_ref": "other"}, {"behind_by": 1},
                     {"repository": "someone/else"}],
         "2 CI": [{"checks": [], "check_count": 0}, {"check_count": 3},

@@ -10,7 +10,8 @@ devops also: gh_post.py verdict, and merge_pr.py N. It has the same folder limit
 lead-dev may not run merge_pr.py. merge_guard.py holds the rule that says what a run is.
 Board moves: pm runs board-add, fields, and status Backlog or Ready. devops runs status In progress.
 lead-dev runs status In review. No role may set Priority: the fields JSON is parsed and takes size and agent only.
-lead-dev has no allowlist. Its hook passes every command that does not run gh_post.py (--selftest is free).
+lead-dev has no allowlist. Its hook passes every command that runs neither gh_post.py nor merge_pr.py
+(--selftest is free).
 A command that runs gh_post.py must be the exact heredoc form, or it is blocked.
 The exact agent_git.py commit or pr heredoc always passes, so its text may name gh_post.py.
 npm commands take no arguments. The exact "rtk lint" counts as "npm run lint". git takes plain arguments, but never --output or --ext-diff.
@@ -39,7 +40,7 @@ ALLOW["bug-fixer"] = ALLOW["worker"]
 GH_READ = re.compile(r"^python \.claude/scripts/gh_read\.py (list|(issue|pr) \d+)$")
 GH_READ_ROLES = ("devops", "pm")
 MERGE = re.compile(r"python \.claude/scripts/merge_pr\.py [1-9][0-9]*")
-GUARDED_ROLE = "lead-dev"  # no allowlist: its hook limits gh_post.py and nothing else
+GUARDED_ROLE = "lead-dev"  # no allowlist: its hook limits gh_post.py and merge_pr.py only
 POSTS = {"pm": ("create", "edit", "comment", "board-add", "fields", "status"), "devops": ("verdict", "status"),
          GUARDED_ROLE: ("status",)}
 BOARD_ACTIONS = ("board-add", "fields", "status")
