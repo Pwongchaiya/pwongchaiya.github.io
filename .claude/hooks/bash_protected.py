@@ -4,16 +4,24 @@ Protected: .claude/, .github/, package.json, package-lock.json.
 Best effort: a script can hide a path (guardrails, Bash writes to protected paths, item 2).
 Chains where every command is a known read are exempt, so reads do not prompt.
 Anything the hook cannot read as such a chain asks. So does a hook error.
+A lone & always asks.
 In a protected working folder, every command that is not a read asks.
 Two more forms do not ask (#76). Both may use one <<'EOF' heredoc, whose body is data.
 1. agent_git.py and gh_post.py, run from a folder whose scripts match the main checkout.
-2. A write to a Claude memory folder.
+   The hook deletes the .pyc cache of those scripts first, so a planted cache cannot load.
+   Only echo, or cat with a quoted heredoc, may pipe into a script.
+   gh_post.py fields must show a JSON body with size and agent only. Priority asks.
+2. A write to a Claude memory folder. A quoted or escaped ~ is not the home folder.
+Limits: the main checkout is trusted as it is. Its scripts are not compared with git.
+The hook does not look for a gh.exe or git.exe in the folder root, which Windows can run instead.
 Self-check: python .claude/hooks/bash_protected.py --selftest
 """
+import functools
 import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -29,7 +37,7 @@ TOKEN = re.compile(
     r"""(?P<discard>(?<![^ \t\n;&|])2>(?:/dev/null|&1)(?![^ \t\n;&|]))"""
     r"""|(?P<heredoc>(?<![^ \t])<<'EOF'(?![^ \t;&|]))"""
     r"""|(?<![^ \t])>>?[ \t]*(?P<target>'[^']*'|"[^"\\$`]*"|[\w~./:-]+)(?![^ \t\n;&|])"""
-    r"""|(?P<separator>[;&|\n])"""
+    r"""|(?P<separator>&&|\|\||[;&|\n])"""
     r"""|'[^']*'|"(?:\\[^\r\n]|[^"\\$`])*"|\\[^\r\n]|[ \t]+|[^'"\\$`#<>(){};&| \t\r\n]+"""
 )
 PLAIN_READERS = {"ls", "cat", "head", "tail", "wc"}
@@ -43,28 +51,39 @@ CHECKED_SCRIPTS = ("agent_git.py", "gh_post.py", "gh_read.py")
 AGENT_GIT_COMMANDS = ("commit", "push", "pr")
 NUMBERED_POST_COMMANDS = ("edit", "comment", "board-add", "status", "fields")
 CD_PREFIX = re.compile(r"""cd +(?:"([^"$`\\\n]+)"|'([^'\n]+)'|([^\s'"\\$`;&|<>(){}*?\[#]+)) +&& +""")
-HOME = Path.home().as_posix()
-HOME_FORMS = ("~", HOME, re.sub(r"^([A-Za-z]):", lambda drive: "/" + drive[1].lower(), HOME))
-MEMORY_PATH = re.compile(
-    rf"(?:{'|'.join(map(re.escape, HOME_FORMS))})/\.claude/projects/[\w-]+/memory(?:/[\w.-]+)*/?"
-)
+# Bash expands ~ only when no quote or backslash touches it.
+QUOTED_TILDE = re.compile(r"""["'\\]~|~["'\\]""")
+
+
+@functools.cache
+def memory_path_pattern() -> re.Pattern:
+    """Built on first use: a Path.home() error at import would let every command run."""
+    home = Path.home().as_posix()
+    home_forms = ("~", home, re.sub(r"^([A-Za-z]):", lambda drive: "/" + drive[1].lower(), home))
+    return re.compile(rf"(?:{'|'.join(map(re.escape, home_forms))})/\.claude/projects/[\w-]+/memory(?:/[\w.-]+)*/?")
 
 
 def is_memory_path(path: str) -> bool:
-    return bool(MEMORY_PATH.fullmatch(path)) and ".." not in path.split("/")
+    return bool(memory_path_pattern().fullmatch(path)) and ".." not in path.split("/")
 
 
-def split_chain(command: str) -> tuple[list[list[str]], int, int] | None:
-    """Return (words of each command, heredoc count, memory redirect count), or None if not understood."""
+def split_chain(command: str) -> tuple[list[list[str]], int, int, dict[int, int], int | None] | None:
+    """Return None if not understood, else: words of each command, heredoc count, memory redirect count,
+    {command index: index of the command that pipes into it}, index of the command with the heredoc."""
     segments, position, heredoc_count, redirect_count = [""], 0, 0, 0
+    separators, heredoc_segment = [""], None
     while position < len(command):
         token = TOKEN.match(command, position)
         if not token:
             return None
         if token["separator"]:
+            if token[0] == "&":  # a background job: a cd before it does not apply after it
+                return None
             segments.append("")
+            separators.append(token[0])
         elif token["heredoc"]:
             heredoc_count += 1
+            heredoc_segment = len(segments) - 1
         elif token["target"]:
             if not is_memory_path("".join(shlex.split(token["target"]))):
                 return None
@@ -72,11 +91,22 @@ def split_chain(command: str) -> tuple[list[list[str]], int, int] | None:
         elif not token["discard"]:
             segments[-1] += token[0]
         position = token.end()
-    chain = [words for words in map(shlex.split, segments) if words]
-    return chain, heredoc_count, redirect_count
+    chain, pipe_producers, heredoc_index, is_piped = [], {}, None, False
+    for segment_index, (segment, separator) in enumerate(zip(segments, separators)):
+        is_piped = is_piped or separator == "|"  # a pipe continues over a newline
+        words = shlex.split(segment)
+        if not words:
+            continue
+        if segment_index == heredoc_segment:
+            heredoc_index = len(chain)
+        if is_piped and chain:
+            pipe_producers[len(chain)] = len(chain) - 1
+        chain.append(words)
+        is_piped = False
+    return chain, heredoc_count, redirect_count, pipe_producers, heredoc_index
 
 
-def parse_command(command: str) -> tuple[list[list[str]], int, int] | None:
+def parse_command(command: str) -> tuple[list[list[str]], int, int, dict[int, int], int | None] | None:
     """As split_chain, but leave out the body of one quoted heredoc. The end line must be last."""
     first_line, _, later_text = command.partition("\n")
     parsed_first_line = split_chain(first_line)
@@ -150,22 +180,63 @@ def is_trusted_folder(folder: str, roots: list[str] | None) -> bool:
         return {entry.name.lower() for entry in scripts_folder.iterdir()} - {"__pycache__"}
 
     # An extra file, such as json.py, would replace a module that the script imports.
-    return list_names(checked_folder) <= list_names(main_folder) and all(
+    is_same = list_names(checked_folder) <= list_names(main_folder) and all(
         (checked_folder / name).read_bytes() == (main_folder / name).read_bytes() for name in CHECKED_SCRIPTS
     )
+    if is_same:
+        # Python would run a planted .pyc in place of a checked script. Normal runs write this cache,
+        # so delete it instead of asking. An error here reaches decide_from_hook_input, which asks.
+        for compiled_file in (checked_folder / "__pycache__").glob("*.pyc"):
+            compiled_file.unlink()
+    return is_same
+
+
+def is_safe_script_input(
+    chain: list[list[str]], call_index: int, pipe_producers: dict[int, int],
+    heredoc_index: int | None, heredoc_body: str,
+) -> bool:
+    """True if the stdin of a script call is allowed. For fields, the body must be visible and hold no priority."""
+    body = None
+    producer_index = pipe_producers.get(call_index)
+    if producer_index is not None:
+        producer_words = chain[producer_index]
+        if producer_words == ["cat"] and heredoc_index == producer_index:
+            body = heredoc_body
+        elif producer_words[0] == "echo":
+            body = producer_words[1] if len(producer_words) == 2 else None
+        else:
+            return False
+    if heredoc_index == call_index:  # a heredoc replaces the pipe
+        body = heredoc_body
+    if chain[call_index][2] != "fields":
+        return True
+    try:
+        board_values = json.loads(body)
+    except (TypeError, ValueError):
+        return False
+    return isinstance(board_values, dict) and set(board_values) <= {"size", "agent"}
 
 
 def is_script_chain(command: str, cwd: str, roots: list[str] | None) -> bool:
     """True if the command runs a trusted script, and every other part only reads or echoes."""
     cd_prefix = CD_PREFIX.match(command)
     folder = cd_prefix[1] or cd_prefix[2] or cd_prefix[3] if cd_prefix else cwd
-    parsed = parse_command(command[cd_prefix.end():] if cd_prefix else command)
+    script_command = command[cd_prefix.end():] if cd_prefix else command
+    parsed = parse_command(script_command)
     if parsed is None or parsed[2]:
         return False
-    chain = parsed[0]
+    chain, heredoc_count, _, pipe_producers, heredoc_index = parsed
+    heredoc_body = script_command.partition("\n")[2].removesuffix("\n").removesuffix("EOF") if heredoc_count else ""
+    if not all(
+        is_safe_script_input(chain, call_index, pipe_producers, heredoc_index, heredoc_body)
+        for call_index, words in enumerate(chain) if is_script_call(words)
+    ):
+        return False
     # Only the prefix may change the folder. A second cd would change which script runs.
     return any(map(is_script_call, chain)) and all(
-        is_script_call(words) or words[0] == "echo" or (is_read(words) and "cd" not in words[:2])
+        # A python read beside a script call would run a worktree file that no check covers.
+        is_script_call(words) or words[0] == "echo"
+        or (is_read(words) and "cd" not in words[:2] and "python" not in words)
         for words in chain
     ) and is_trusted_folder(folder, roots)
 
@@ -186,9 +257,12 @@ def needs_ask(command: str, cwd: str = "", roots: list[str] | None = None) -> bo
     parsed = parse_command(command)
     if parsed is None:
         return True
-    chain, heredoc_count, redirect_count = parsed
+    chain, heredoc_count, redirect_count, _, _ = parsed
     writes_memory = bool(redirect_count) or any(map(is_memory_write, chain))
     if writes_memory:
+        shell_text = command.partition("\n")[0] if heredoc_count else command  # a heredoc body is data
+        if QUOTED_TILDE.search(shell_text):
+            return True
         is_safe = all(words[0] == "echo" or is_memory_write(words) or is_read(words) for words in chain)
     else:
         is_safe = not heredoc_count and all(map(is_read, chain))
@@ -224,16 +298,44 @@ def selftest_scripts() -> None:
         Path(changed, SCRIPTS_FOLDER, "gh_post.py").write_text("other", encoding="utf-8")
         Path(planted, SCRIPTS_FOLDER, "json.py").write_text("x", encoding="utf-8")
         skip = [f"{agent_git} {action}" for action in AGENT_GIT_COMMANDS]
-        skip += [f"{post} create"] + [f"{post} {action} 12" for action in NUMBERED_POST_COMMANDS]
+        skip += [f"{post} create"] + [f"{post} {action} 12" for action in NUMBERED_POST_COMMANDS if action != "fields"]
+        skip += [
+            f"""echo '{{"size": "S"}}' | {post} fields 12""",
+            f"""{post} fields 12 <<'EOF'\n{{"agent": "worker"}}\nEOF""",
+            f"""cat <<'EOF' | {post} fields 12\n{{"size": "S"}}\nEOF""",
+            f"""echo '{{}}' |\n{post} create""",
+        ]
         skip += [
             f'cd "{worktree}" && {agent_git} push',
             f"cd '{worktree}' && {post} create <<'EOF'\n{body}",
             f"{post} comment 12 <<'EOF'\n{body}\n",
             f"cat <<'EOF' | {post} create\n{body}",
             f"""echo '{{"body": "rm > x"}}' | {post} create""",
-            f"cat .claude/a.json | {post} create 2>&1 | head",
+            f"""echo '{{}}' | {post} create 2>&1 | head""",
         ]
         ask = [
+            f'cd "{main_root}" && ls & {agent_git} push',
+            f"{agent_git} push &",
+            f"{agent_git} push |& head",
+            f"python .claude/hooks/ste_check.py && {agent_git} push",
+            f"python .claude/hooks/ste_check.py | {post} create",
+            f"{agent_git} push; python .claude/hooks/ste_check.py",
+            f"cat .claude/a.json | {post} create 2>&1 | head",
+            f"ls .claude | {post} create",
+            f"cat | {post} create",
+            f"cat .env <<'EOF' | {post} create\n{body}",
+            f"cat <<'EOF'; cat .env | {post} create\n{body}",
+            f"echo x | head | {post} create",
+            f"cat .env |\n{post} create",
+            f"cat .env | {agent_git} pr",
+            f"{post} fields 12",
+            f"cat .claude/a.json | {post} fields 12",
+            f"""echo '{{"priority": "P0"}}' | {post} fields 12""",
+            f"""echo '{{"pri''ority": "P0"}}' | {post} fields 12""",
+            f"""{post} fields 12 <<'EOF'\n{{"priority": "P0"}}\nEOF""",
+            f"""{post} fields 12 <<'EOF'\n{{"\\u0070riority": "P0"}}\nEOF""",
+            f"""cat <<'EOF' | {post} fields 12\n{{"size": "S", "priority": "P0"}}\nEOF""",
+            f"""echo '{{"size": "S"}}' | {post} fields 12 <<'EOF'\n{{"priority": "P0"}}\nEOF""",
             f"{agent_git} push --rebased",
             f"{agent_git} push --force",
             f"{agent_git} reset",
@@ -277,6 +379,11 @@ def selftest_scripts() -> None:
         assert not needs_ask(f"{agent_git} push", worktree, roots)
         for cwd in ("", "/tmp/x", changed, planted, main_root + "/.claude"):
             assert needs_ask(f"{agent_git} push", cwd, roots), f"should ask in {cwd}"
+        compiled_file = Path(worktree, SCRIPTS_FOLDER, "__pycache__", "gh_read.cpython-312.pyc")
+        compiled_file.parent.mkdir()
+        compiled_file.write_bytes(b"planted")
+        assert not needs_ask(f"{agent_git} push", worktree, roots)
+        assert not compiled_file.exists(), "a planted .pyc must be gone before the script runs"
         Path(worktree, SCRIPTS_FOLDER, "gh_read.py").write_text("other", encoding="utf-8")
         assert needs_ask(f"{agent_git} push", worktree, roots), "gh_read.py differs"
     assert not is_trusted_folder("/tmp/x", None), "git does not list this folder"
@@ -285,17 +392,32 @@ def selftest_scripts() -> None:
     main_checkout = worktree_roots(str(Path(__file__).resolve().parents[2]))[0]
     assert is_trusted_folder(main_checkout, None), "the main checkout matches itself"
 
+    def run_isolated_hook(command: str) -> bytes:
+        hook_input = json.dumps({"tool_input": {"command": command}, "cwd": main_checkout}).encode("utf-8")
+        return subprocess.run(
+            [sys.executable, "-I", __file__], input=hook_input, capture_output=True, check=True, timeout=30
+        ).stdout
+
+    assert run_isolated_hook(f"{agent_git} push") == b"", "python -I must still import bash_allowlist"
+    assert b'"ask"' in run_isolated_hook("rm .claude/x")
+
 
 def selftest_memory() -> None:
     memory = "~/.claude/projects/c--Users-x-site/memory"
     skip = [
         f"echo x >> {memory}/MEMORY.md",
         f"cat > {memory}/a.md <<'EOF'\nrm .claude/x > y\nEOF",
-        f'echo x > "{HOME}/.claude/projects/p/memory/a.md"',
+        f'echo x > "{Path.home().as_posix()}/.claude/projects/p/memory/a.md"',
+        f"""cat > {memory}/a.md <<'EOF'\nsee "~/notes"\nEOF""",
         f"echo x | tee -a {memory}/a.md",
         f"mkdir -p {memory}",
     ]
     ask = [
+        f'echo x > "{memory}/a.md"',
+        f"echo x > '{memory}/a.md'",
+        f'mkdir -p "{memory}"',
+        f"echo x | tee \\{memory}/a.md",
+        f"echo x | tee ''{memory}/a.md",
         f"echo x > {memory}/../../../settings.json",
         f'echo x > {memory}/".."/a',
         f"echo x > {memory}/.\\./a",
@@ -316,6 +438,18 @@ def selftest_memory() -> None:
         assert not needs_ask(command), f"should not ask: {command}"
     for command in ask:
         assert needs_ask(command), f"should ask: {command}"
+
+    def raise_no_home():
+        raise RuntimeError("no home folder")
+
+    original_home = Path.home
+    Path.home = raise_no_home
+    memory_path_pattern.cache_clear()
+    try:
+        hook_input = {"tool_input": {"command": f"echo x > {memory}/a.md"}}
+        assert decide_from_hook_input(json.dumps(hook_input).encode("utf-8")), "no home folder must ask"
+    finally:
+        Path.home = original_home
 
 
 def selftest() -> None:
@@ -421,7 +555,8 @@ def main() -> None:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "ask",
-            "permissionDecisionReason": "Command may write a protected path (.claude/, .github/, package.json). Owner approval needed.",
+            "permissionDecisionReason": "Command may write a protected path (.claude/, .github/, package.json), "
+            "or is a script call or memory write that the hook cannot verify. Owner approval needed.",
         }}))
 
 
