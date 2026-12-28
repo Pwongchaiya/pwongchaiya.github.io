@@ -1,4 +1,6 @@
 # Approves a PR when the latest review verdict is PASS on the head commit (ticket #60).
+# The devops App then approves the same commit only when the PR is ready to merge and
+# not escalated (ticket #99). The reviewer approval runs first, so it does not depend on the devops steps.
 # A PR comment only starts the run. The comment text grants nothing: no step reads it.
 # The keys are secrets of the "approve" environment, which only main can deploy to.
 # The job checks out the default branch only, never PR code.
@@ -9,7 +11,9 @@ on:
     types: [created]
 
 permissions:
+  checks: read
   contents: read
+  issues: read
   pull-requests: read
 
 jobs:
@@ -33,9 +37,23 @@ jobs:
           app-id: ${{ secrets.REVIEWER_APP_ID }}
           private-key: ${{ secrets.REVIEWER_APP_PRIVATE_KEY }}
           permission-pull-requests: write
+          # GitHub counts an approval toward "Require approvals" only if the App can write contents (#100).
           permission-contents: write
       - run: python3 .github/scripts/approve.py
         env:
           GH_TOKEN: ${{ github.token }}
           APPROVE_TOKEN: ${{ steps.reviewer-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
+        id: devops-token
+        with:
+          app-id: ${{ secrets.DEVOPS_APP_ID }}
+          private-key: ${{ secrets.DEVOPS_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+          # The same reason as for the reviewer App token.
+          permission-contents: write
+      - run: python3 .github/scripts/approve.py --devops
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVE_TOKEN: ${{ steps.devops-token.outputs.token }}
           PR_NUMBER: ${{ github.event.issue.number }}
