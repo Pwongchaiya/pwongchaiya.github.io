@@ -103,6 +103,10 @@ The main session starts all three agents. It puts this block above their three r
 - A later review run or a later commit does not silently close an open `possible` P0 finding. Keep it in the block as `open`.
 - A clearance covers one finding on one commit. The main session then builds the block again. Do not change the scope report.
 - All three reports name the same commit. If one does not, run that reviewer again.
+- `Escalated` lists each security P0 or P1 finding, `confirmed` or `possible`. If there is none, write `None` only.
+- A listed finding stays in the line on each later commit, also after a fix or a clearance.
+- The devops App does not approve an escalated PR. The owner approves it.
+- The devops App reads this line in each verdict review on the PR. A missing line also stops its approval.
 
 ```
 Verdict: PASS or FAILED
@@ -110,4 +114,5 @@ Commit: <SHA that all three read>
 Scopes: logic PASS or FAILED, security PASS or FAILED, standards PASS or FAILED
 Ticketed: <each unfixable finding and its ticket number, or "None">
 Possible P0: <each finding, "open" or "cleared by owner", or "None">
+Escalated: <security findings, or None>
 ```
