@@ -24,11 +24,11 @@ function useSceneOnFirstInput(isEnabled: boolean, onFail: () => void) {
   const [loadedScene, setLoadedScene] = useState<{ SceneA: Scene } | null>(null)
 
   // True after the scene was off. Only a settings change turns it on again, and that counts as the first input.
-  const wasDisabled = useRef(false)
+  const hasBeenDisabled = useRef(false)
 
   useEffect(() => {
     if (!isEnabled) {
-      wasDisabled.current = true
+      hasBeenDisabled.current = true
       return
     }
     const loadSceneAsync = async () => {
@@ -49,7 +49,7 @@ function useSceneOnFirstInput(isEnabled: boolean, onFail: () => void) {
     }
     FIRST_INPUT_EVENTS.forEach((eventName) => window.addEventListener(eventName, handleFirstInput, { passive: true }))
     // A reload can restore the scroll position before this listener exists.
-    if (window.scrollY > 0 || wasDisabled.current) handleFirstInput()
+    if (window.scrollY > 0 || hasBeenDisabled.current) handleFirstInput()
     return removeInputListeners
   }, [isEnabled, onFail])
 
