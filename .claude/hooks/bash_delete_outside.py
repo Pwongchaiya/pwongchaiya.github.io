@@ -4,6 +4,7 @@ Delete commands: rm, rmdir, unlink, shred, del, erase, rd, Remove-Item, ri, find
 A target counts as outside when it resolves outside the project root, or it cannot be
 resolved (~, $VAR, backtick). Best effort, not a full guarantee (guardrails): a script can
 hide a path, and a quoted operator can fool the segment split.
+A posting command that matches POSTING in full is not checked.
 Self-check: python .claude/hooks/bash_delete_outside.py --selftest
 """
 import json
@@ -16,6 +17,13 @@ import sys
 DELETE = {"rm", "rmdir", "unlink", "shred", "del", "erase", "rd", "remove-item", "ri"}
 WIN_FLAG = re.compile(r"^/[a-z]$", re.IGNORECASE)  # del /s /q
 SPLIT = re.compile(r"&&|\|\||[;|\n]")
+# Posting commands only: their quoted text and <<'EOF' body are data, so the check is skipped.
+# The whole command must match, else the check runs. # is not a plain character, because it
+# would turn <<'EOF' into a comment and the body into commands.
+POSTING = re.compile(
+    r"(?:python \.claude/scripts/(?:gh_post|agent_git)\.py|gh (?:issue|pr))"
+    r"(?:[ \t]+(?:[A-Za-z0-9_./:=@,+-]|'[^'\r\n\0]*')+)*"
+    r"(?:[ \t]+<<'EOF'\n(?:(?!EOF(?:\n|\Z))[^\r\n\0]*\n)*EOF\n?)?")
 
 
 def norm(path: str, cwd: str):
@@ -49,6 +57,8 @@ def targets(tokens: list):
 
 
 def blocked(command: str, root: str) -> bool:
+    if POSTING.fullmatch(command):
+        return False
     root = norm(root, "") or root
     cwd = root
     for seg in SPLIT.split(command):
@@ -99,6 +109,43 @@ def selftest() -> None:
         "find . -name '*.log' -delete",
         "rm C:/proj/site/dist/x",
     ]
+    body = "<<'EOF'\nit's $(x) `y` \"z\"\nrm -rf /tmp/x\nEOF"
+    allow += [
+        "gh pr comment 1 --body 'a; rm -rf /tmp/x'",
+        "gh issue create --title 'a && rm /tmp/x' --body-file - " + body,
+        "gh issue create --body-file - " + body + "\n",
+        "python .claude/scripts/gh_post.py comment 1 'x; rm /tmp/x'",
+        "python .claude/scripts/gh_post.py create " + body,
+        "python .claude/scripts/agent_git.py commit " + body,
+    ]
+    not_skipped = [
+        "rm /tmp/x; gh pr comment 1 --body 'a'",
+        "rm /tmp/x && python .claude/scripts/gh_post.py create " + body,
+        "gh pr comment 1 --body 'a'; rm /tmp/x",
+        "gh pr comment 1 --body 'a' && rm /tmp/x",
+        "gh pr comment 1 --body 'a' | rm /tmp/x",
+        "gh pr view 1 > log; rm /tmp/x",
+        "gh pr view 1\nrm /tmp/x",
+        "gh pr view 1\r\nrm /tmp/x",
+        "gh pr create " + body + "\nrm /tmp/x",
+        "gh pr create <<'EOF'\na\nEOF\nrm /tmp/x\nEOF",
+        "gh pr view # <<'EOF'\nrm /tmp/x\nEOF",
+        "gh pr create <<EOF\nrm /tmp/x\nEOF",
+        "gh pr create <<$'EOF'\nEOF\nrm /tmp/x\n$EOF",
+        "bash <<'EOF'\nrm /tmp/x\nEOF",
+        'gh pr comment 1 --body "$(true; rm /tmp/x; true)"',
+        "gh pr comment 1 --body `true; rm /tmp/x; true`",
+        "git fetch --upload-pack='true; rm -rf /tmp/x; true' .",
+    ]
+    block += not_skipped
+    # the old check misses these, so the only claim is that they are not skipped
+    not_skipped += [
+        "git fetch --upload-pack='true; rm -rf /tmp/x' .",
+        'gh pr comment 1 --body "$(rm /tmp/x)"',
+        "gh pr view 1 & rm /tmp/x",
+    ]
+    for c in not_skipped:
+        assert not POSTING.fullmatch(c), f"should not skip: {c!r}"
     for c in block:
         assert blocked(c, root), f"should block: {c}"
     for c in allow:
