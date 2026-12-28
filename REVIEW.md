@@ -68,6 +68,8 @@ Each finding has:
 
 A problem that the change adds is always `fixable`, because the builder can remove it. A ticket criterion that is not met can be `unfixable`.
 
+Never quote a secret value or other private data, because reports go to the pull request unchanged. Give the `file:line` only.
+
 Report only what you can point to. If you did not check something, say so.
 
 ## Verdict
@@ -90,10 +92,13 @@ Not reviewed: <list, or "None">
 
 The main session starts all three agents. It puts this block above their three reports.
 
-- `FAILED`: one or more scopes are `FAILED`, or a scope report is missing.
+- `FAILED`: one or more scopes are `FAILED`, a scope report is missing, or a `possible` P0 finding is open.
 - Exception: a `FAILED` scope counts as `PASS` here when each of its `confirmed` P0 and P1 findings is `unfixable` and has an open ticket. Such findings do not block the merge. Do not change the scope report.
 - The exception never applies to a P0 finding. It never applies to a `[security]` finding that the change adds.
-- `PASS`: all three scopes are `PASS`.
+- `PASS`: all three scopes are `PASS` and no `possible` P0 finding is open.
+- A `possible` P0 finding is open until the owner clears it. It stops an automatic merge. The exception above does not apply.
+- Only the owner clears it, in chat or in a comment from the owner account. No agent can clear it.
+- A clearance covers one finding on one commit. The main session then builds the block again. Do not change the scope report.
 - All three reports name the same commit. If one does not, run that reviewer again.
 
 ```
@@ -101,4 +106,5 @@ Verdict: PASS or FAILED
 Commit: <SHA that all three read>
 Scopes: logic PASS or FAILED, security PASS or FAILED, standards PASS or FAILED
 Ticketed: <each unfixable finding and its ticket number, or "None">
+Possible P0: <each finding, "open" or "cleared by owner", or "None">
 ```
