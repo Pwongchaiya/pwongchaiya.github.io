@@ -30,6 +30,8 @@ export function createSceneTimeline(durationMs: number, easing: string) {
   const blockMoves: Move[] = Array<Move>(BLOCK_COUNT).fill(null)
   // The hotfix pulse: one move up, then one move down. Both wait for the last lock to end.
   let pulseMoves: Animation[] = []
+  // Block starts are a queue: each starts at least a quarter of the duration after the one before.
+  let nextBlockStartMs = 0
   const listMoves = () => [...clusterMoves, ...blockMoves, ...pulseMoves]
   const isRunning = () => listMoves().some((move) => move !== null && move.playState !== 'finished')
 
@@ -42,9 +44,14 @@ export function createSceneTimeline(durationMs: number, easing: string) {
       })
       blockMoves.forEach((move, i) => {
         if (move || !isDue(scrollShare, BLOCK_SCROLL, i / (BLOCK_COUNT - 1))) return
-        blockMoves[i] = startMove({ duration: durationMs, easing })
+        const nowMs = Number(document.timeline.currentTime ?? 0)
+        const startMs = Math.max(nowMs, nextBlockStartMs)
+        nextBlockStartMs = startMs + durationMs / 4
+        const delay = startMs - nowMs
+        blockMoves[i] = startMove({ delay, duration: durationMs, easing })
         if (i !== BLOCK_COUNT - 1) return
-        pulseMoves = [1, 2].map((step) => startMove({ delay: step * durationMs, duration: durationMs, easing }))
+        // The last block has the longest delay, so the pulse waits for the whole queue.
+        pulseMoves = [1, 2].map((step) => startMove({ delay: delay + step * durationMs, duration: durationMs, easing }))
       })
     },
     readCluster: (clusterIndex: number) => readMove(clusterMoves[clusterIndex]),

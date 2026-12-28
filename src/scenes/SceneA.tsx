@@ -114,19 +114,40 @@ function Blocks({ timeline, colours }: { timeline: SceneTimeline; colours: { tex
   )
 }
 
-// A faint grid behind everything. It never moves.
+// The stage edges on the grid plane. They follow from the camera and the 16:9 stage.
+const GRID_EDGE_Y = { bottom: -5.5, top: 4.4 }
+const GRID_FADE_HEIGHT = 2
+
+// 0 at a stage edge and outside it, 1 from GRID_FADE_HEIGHT inside.
+function readGridAlpha(y: number) {
+  const insideDistance = Math.min(y - GRID_EDGE_Y.bottom, GRID_EDGE_Y.top - y)
+  return Math.min(1, Math.max(0, insideDistance / GRID_FADE_HEIGHT))
+}
+
+// A faint grid behind everything. It never moves. It fades out at the top and bottom of the stage.
 function BackgroundGrid({ colour }: { colour: string }) {
-  const linePositions = useMemo(() => {
-    const columns = [...Array(21).keys()].map((i) => [i - 10, -7, 0, i - 10, 7, 0])
-    const rows = [...Array(15).keys()].map((i) => [-10, i - 7, 0, 10, i - 7, 0])
-    return new Float32Array([...columns, ...rows].flat())
+  const { linePositions, lineColours } = useMemo(() => {
+    const { bottom, top } = GRID_EDGE_Y
+    // A column has a vertex where its fade starts and ends.
+    const columnStops = [bottom, bottom + GRID_FADE_HEIGHT, top - GRID_FADE_HEIGHT, top]
+    const columns = [...Array(21).keys()].flatMap((i) =>
+      columnStops.slice(1).flatMap((stopY, stopIndex) => [[i - 10, columnStops[stopIndex]], [i - 10, stopY]]),
+    )
+    const rows = [...Array(15).keys()].flatMap((i) => [[-10, i - 7], [10, i - 7]])
+    const vertices = [...columns, ...rows]
+    return {
+      linePositions: new Float32Array(vertices.flatMap(([x, y]) => [x, y, 0])),
+      // Four values per vertex: the fourth is the alpha.
+      lineColours: new Float32Array(vertices.flatMap(([, y]) => [1, 1, 1, readGridAlpha(y)])),
+    }
   }, [])
   return (
     <lineSegments position={[0, 0, -1.2]}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[linePositions, 3]} />
+        <bufferAttribute attach="attributes-color" args={[lineColours, 4]} />
       </bufferGeometry>
-      <lineBasicMaterial color={colour} transparent opacity={0.07} />
+      <lineBasicMaterial color={colour} vertexColors transparent opacity={0.07} />
     </lineSegments>
   )
 }
