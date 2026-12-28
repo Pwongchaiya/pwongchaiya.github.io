@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 VERDICT_AUTHOR = "pwongchaiya-agent"
-VERDICT_MARKER = re.compile(r"<!-- sdlc v1 agent:devops kind:verdict ref:#([0-9]+) head:([0-9a-f]{7,40}) -->")
+VERDICT_MARKER = re.compile(r"<!-- sdlc v1 agent:devops kind:verdict ref:#([0-9]+) head:([0-9a-f]{40}) -->")
 HEADER_LINES = ("", "**[reviewer via devops]**", "```")
 
 
@@ -33,7 +33,7 @@ def find_refusal(reviews, head_sha, pr_number):
     if not marker or marker.group(1) != str(pr_number):
         return "the latest verdict has a bad marker"
     # commit_id is the head when the review was posted. The marker names the commit that was read.
-    if latest_review.get("commit_id") != head_sha or not head_sha.startswith(marker.group(2)):
+    if latest_review.get("commit_id") != head_sha or marker.group(2) != head_sha:
         return "the latest verdict is not on the head commit"
     # Only the combined verdict at the top counts. The scope reports below have their own lines.
     combined_verdict = next((line for line in body_lines[1:] if line not in HEADER_LINES), None)
@@ -78,7 +78,7 @@ def selftest():
 
     thread_reply = {"user": {"login": VERDICT_AUTHOR}, "body": "", "commit_id": head_sha}
     assert is_approved(make_review())
-    assert is_approved(make_review(marker_head=head_sha[:7]))
+    assert not is_approved(make_review(marker_head=head_sha[:7]))
     assert is_approved(make_review("FAILED"), make_review())
     assert is_approved(make_review(), thread_reply, make_review("FAILED", login="someone"))
     assert not is_approved()
