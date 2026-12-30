@@ -1,7 +1,9 @@
 """PreToolUse hook on Bash and PowerShell. Only the devops agent may run merge_pr.py (#62).
 
 Claude Code sends agent_type for subagent calls. The main session sends none, so it is blocked too.
-The text of an agent_git.py or gh_post.py heredoc is data, so it may name the run.
+The guard works only once .claude/settings.json registers it for Bash and PowerShell.
+Every command that names merge_pr is blocked, except: one read-only command with no shell operator,
+the exact --selftest form, and the exact agent_git.py or gh_post.py heredoc (its text is data).
 Best effort (guardrail): a variable, a glob or a renamed copy of the script gets past this hook.
 Self-check: python .claude/hooks/merge_guard.py --selftest
 """
@@ -10,31 +12,35 @@ import re
 import subprocess
 import sys
 
-# The next two match bash_allowlist.py. They are copied: a failed import exits 1, and exit 1 lets the command run.
-PYTHON_NAME = r"(?<![\w.])py(?:thon[\d.]*)?w?(?:\.exe)?(?![\w.])"
-SAME_COMMAND = r"(?:\d*>&|&>|>\||[^\n;&|])*"
-RUN = re.compile(
-    rf"{PYTHON_NAME}{SAME_COMMAND}merge_pr(?!\w)"  # an interpreter
-    # code from -c, - or a heredoc may name the script on a later line
-    rf"|{PYTHON_NAME}(?={SAME_COMMAND}?(?:\s-[A-Za-z]*c|\s-(?!\S)|<<))[\s\S]*merge_pr(?!\w)"
-    r"|\b(?:import|from)\s+merge_pr(?!\w)"
-    r"|(?:^|[;&|(])[ \t]*[^\s;&|]*/merge_pr\.py(?![^\s;&|<>)])"  # any path as the program
-    # the script as the program: bare, or a path with spaces or backslashes
-    r"|(?:^|[;&|(])[ \t]*(?:(?:\.{1,2}|~|[A-Za-z]:|\.claude)?[/\\][^\n;&|]*|\.claude[/\\][^\n;&|]*)?"
-    r"(?<![\w.])merge_pr\.py(?![^\s;&|<>)])",
-    re.IGNORECASE | re.MULTILINE)
-SELFTEST = re.compile(r"merge_pr\.py --selftest(?![^\s;&|)])")
-DATA_HEREDOC = re.compile(r"""(?:cd (?:"[^"$`\\\n]*"|'[^'\n]*') && )?(?:rtk )?"""
-                          r"""python \.claude/scripts/(?:agent_git|gh_post)\.py [\w -]+ <<'EOF'\n([^\r]*)\nEOF""")
+NAME = re.compile(r"merge_pr(?!\w)", re.IGNORECASE)
+PREFIX = r"""(?:cd (?:"[^"$`\\\n]*"|'[^'\n]*') && )?(?:rtk )?"""
+SELFTEST = re.compile(PREFIX + r"python \.claude/scripts/merge_pr\.py --selftest(?: 2>&1)?")
+DATA_HEREDOC = re.compile(PREFIX + r"""python \.claude/scripts/(?:agent_git|gh_post)\.py [\w -]+ <<'EOF'\n([^\r]*)\nEOF""")
+# git subcommands are listed, so alias, -c, bisect run, submodule foreach and rebase -x stay blocked.
+READ_ONLY = re.compile(r"""(?:rtk )?(?:cat|ls|grep|rg|head|tail|wc|diff|"""
+                       r"""git(?: -C (?:"[^"]*"|'[^']*'|[^\s"']+)| --no-pager)*"""
+                       r""" (?:add|blame|diff|grep|log|ls-files|show|status))(?!\S)""")
+OPERATOR = re.compile(r"[;&|<>\n\r`$(){}]")
+# Options that make rg, git grep or git diff start a program. git accepts a short form of a long option.
+RUNS_PROGRAM = re.compile(r"(?<!\S)(?:--pre(?![a-z])|--hostname-bin|--op|--ext(?!ended)|--textc|--exec|-[A-Za-z0-9]*O)")
+
+
+def is_read_only(command: str, unquoted_command: str) -> bool:
+    return bool(READ_ONLY.match(command)) and not OPERATOR.search(command) and not RUNS_PROGRAM.search(unquoted_command)
 
 
 def runs_merge(command: str) -> bool:
-    data_post = DATA_HEREDOC.fullmatch(command.strip())
+    command = command.strip()
+    data_post = DATA_HEREDOC.fullmatch(command)
     if data_post and "EOF" not in data_post.group(1).split("\n"):  # an early EOF would run the rest
+        return False
+    if SELFTEST.fullmatch(command):
         return False
     text = re.sub(r"""[\\`]\r?\n|['"`]""", "", command)  # the shell drops these, so merge_p''r is still merge_pr
     # bash also drops a backslash, and Windows paths need it, so test the text both ways
-    return any(RUN.search(SELFTEST.sub("", variant)) for variant in (text, text.replace("\\", "")))
+    bare_text = text.replace("\\", "")
+    is_named = bool(NAME.search(text) or NAME.search(bare_text))
+    return is_named and not is_read_only(command, bare_text)
 
 
 def is_merge_blocked(command: str, agent_type: str) -> bool:
@@ -58,18 +64,34 @@ def selftest() -> None:
                     f'python -c "\nimport subprocess\nsubprocess.run([\'python\', \'{script}\'])\n"',
                     "python -Ic 'import sys\nsys.argv = [0, 12]\nimport runpy\nrunpy.run_module(\"merge_pr\")'",
                     "python .claude/scripts/merge\\_pr.py 12", "py\\thon .claude/scripts/m\\erge_pr.py 12",
-                    "scripts/merge_pr.py 12", f"python 2>&1 {script} 12"):
+                    "scripts/merge_pr.py 12", f"python 2>&1 {script} 12",
+                    f"uv run {script} 12", f"cmd /c {script} 12", "cmd /c .claude\\scripts\\merge_pr.py 12",
+                    f"& {{ {script} 12 }}", "scripts\\merge_pr.py 12", "MERGE_PR.PY 12", f"poetry run {script} 12",
+                    f"cat {script} | head", f"git diff --stat; ls {script}", f"ls ({script} 12)", f"cat $({script} 12)",
+                    f"cat `{script} 12`", f"ls & {script} 12", f"ls\n{script} 12", f"cat {script} > x",
+                    f"ls {{ {script} }}", f"git -c alias.x=!{script} x", f"git -c core.pager={script} log",
+                    f"git config alias.x '!{script}'", f"git rebase --exec '{script} 12' main",
+                    f"git rebase -x '{script} 12' main", f"git bisect run {script} 12",
+                    f"git submodule foreach {script} 12", f"git difftool -x {script}", f"git grep -O{script} sha",
+                    f"git grep -nO{script} sha", f"git grep --open-files-in-pager={script} sha",
+                    f"git grep --op={script} sha", f"git diff --ext-diff {script}", f"rg --pre {script} sha .",
+                    f"rg '--pre={script}' sha", f"rg --p\\re {script} sha", f"rg --hostname-bin {script} sha",
+                    f"env cat {script}", f"X=1 git diff {script}", f"./git diff {script}", f"git-x {script}",
+                    f"python {script} --selftest 12", f"python -I {script} --selftest"):
         for agent_type in ("", "lead-dev", "bug-fixer", "pm", "worker"):
             assert is_merge_blocked(command, agent_type), f"should block {agent_type!r}: {command!r}"
         assert not is_merge_blocked(command, "devops"), f"devops may run: {command!r}"
-    for command in (f"python {script} --selftest", f'cd "C:/x" && python {script} --selftest 2>&1',
-                    "python .claude/hooks/merge_guard.py --selftest", f"git add {script}", f"cat {script} | head",
-                    f"git diff --stat; ls {script}", f"grep -n sha {script}",
+    for command in (f"python {script} --selftest", f"rtk python {script} --selftest",
+                    f'cd "C:/x" && python {script} --selftest 2>&1', "python .claude/hooks/merge_guard.py --selftest",
+                    f"git add {script}", f"cat {script}", f"rtk git diff main -- {script}", f"git -C C:/x show HEAD:{script}",
+                    f"git --no-pager log --oneline --pretty=short {script}", f"ls {script}", f"grep -on sha {script}",
+                    f"grep --extended-regexp sha {script}", "rg -n merge_pr .claude", f"head -5 {script}",
+                    f"tail -5 {script}", f"wc -l {script}", f"diff {script} x.py", "cat .claude\\scripts\\merge_pr.py",
                     f'{post}{{"body": "Run {run}"}}\nEOF',
                     f"python .claude/scripts/agent_git.py commit <<'EOF'\n"
                     f'{{"message": "Add {script}: python merge_pr.py", "files": ["{script}"]}}\nEOF',
                     f'cd "C:/x" && python .claude/scripts/agent_git.py pr <<\'EOF\'\n{{"title": "t",\n'
-                    f'"body": "python -c\nimport merge_pr"}}\nEOF', "python .claude\\scripts\\merge_pr.py --selftest"):
+                    f'"body": "python -c\nimport merge_pr"}}\nEOF'):
         assert not is_merge_blocked(command, ""), f"should allow: {command!r}"
     # Run as Claude Code does. Exit 1 does not block a command, so a bad input must exit 2.
     bash_input = {"tool_input": {"command": run}}

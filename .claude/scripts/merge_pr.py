@@ -1,7 +1,7 @@
 """Squash merge a clean PR as the machine account. For the devops agent. Fail closed (#62).
 
 usage: merge_pr.py N | --selftest
-.claude/hooks/merge_guard.py blocks every other caller.
+.claude/hooks/merge_guard.py blocks every other caller, only once .claude/settings.json registers it.
 The conditions are those of ticket #62. Anything that cannot be read stops the script with no merge.
 The review, check, thread and branch rules come from .github/scripts/approve.py.
 The merge call names the checked head, so GitHub refuses it if a push came in between.
@@ -45,8 +45,10 @@ def compile_owned_patterns(codeowners_text):
         pattern = words[0]
         if not OWNED_PATTERN.fullmatch(pattern) or "**" in pattern:
             raise ValueError("CODEOWNERS has a pattern that this script cannot read")
-        body = re.escape(pattern.strip("/")).replace(r"\*", "[^/]*")
-        owned_patterns.append(re.compile(body + ("/.*" if pattern.endswith("/") else "(?:/.*)?"), re.DOTALL))
+        path_expression = re.escape(pattern.strip("/")).replace(r"\*", "[^/]*")
+        path_expression += "/.*" if pattern.endswith("/") else "(?:/.*)?"
+        # Windows ignores the case of a path, so a case change must not leave the guarded list.
+        owned_patterns.append(re.compile(path_expression, re.DOTALL | re.IGNORECASE))
     if not owned_patterns:
         raise ValueError("CODEOWNERS names no path")
     return owned_patterns
@@ -109,12 +111,13 @@ def find_merge_refusal(call_api, pull_request, pr_number):
     if refusal:
         return refusal
     # Read last, so it is the newest view of the PR.
-    state = call_api(["graphql", "-f", "query=" + STATE_QUERY, "-f", "owner=" + REPOSITORY.split("/")[0],
-                      "-f", "name=" + REPOSITORY.split("/")[1], "-F", f"number={pr_number}"],
-                     "GH_TOKEN")["data"]["repository"]["pullRequest"]
-    if state["headRefOid"] != head_sha or state["baseRefName"] != "main":
+    latest_pull_request = call_api(
+        ["graphql", "-f", "query=" + STATE_QUERY, "-f", "owner=" + REPOSITORY.split("/")[0],
+         "-f", "name=" + REPOSITORY.split("/")[1], "-F", f"number={pr_number}"],
+        "GH_TOKEN")["data"]["repository"]["pullRequest"]
+    if latest_pull_request["headRefOid"] != head_sha or latest_pull_request["baseRefName"] != "main":
         return "the PR changed during the checks"
-    if state["mergeStateStatus"] != "CLEAN":
+    if latest_pull_request["mergeStateStatus"] != "CLEAN":
         return "mergeStateStatus is not CLEAN"
     return None
 
@@ -257,7 +260,8 @@ def selftest():
                         {**guarded, **with_reviews(verdict, reviewer, owner,
                                                    make_review(OWNER_LOGIN, "DISMISSED"))},
                         with_path({"filename": "package.json"}), with_path({"filename": "tsconfig.app.json"}),
-                        with_path({"filename": "src/a.ts", "previous_filename": ".claude/a.py"})],
+                        with_path({"filename": "src/a.ts", "previous_filename": ".claude/a.py"}),
+                        with_path({"filename": "Package.json"}), with_path({"filename": ".Claude/hooks/x.py"})],
         "6 escalation": [with_reviews(escalated, reviewer, devops), with_reviews(escalated, verdict, reviewer, devops)],
         "7 dismissed": [with_reviews(verdict, reviewer, devops, make_review(DEVOPS_APP, "DISMISSED")),
                         with_reviews(verdict, make_review(REVIEWER_APP, "DISMISSED"), reviewer, devops)],
