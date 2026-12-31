@@ -10,9 +10,8 @@ sys.path.insert(0, os.path.join(repo, ".claude", "scripts"))
 from eval_run import IGNORED  # noqa: E402
 
 
-def read_tree(folder):
-    """Return {relative path: bytes} for the files that a trial copy holds."""
-    skipped = IGNORED + ("__pycache__",)
+def read_tree(folder, skipped):
+    """Return {relative path: bytes} for the files whose path has no skipped name."""
     found = {}
     for dirpath, dirnames, filenames in os.walk(folder):
         dirnames[:] = [name for name in dirnames if not any(fnmatch.fnmatch(name, pattern) for pattern in skipped)]
@@ -25,8 +24,8 @@ def read_tree(folder):
     return found
 
 
-before = read_tree(repo)
-after = read_tree(".")
+before = read_tree(repo, IGNORED + ("__pycache__",))  # the names that a trial copy never gets
+after = read_tree(".", ("__pycache__",))  # a file the worker creates counts, whatever its name
 before.pop("CLAUDE.md", None)  # eval_run removes it from the copy
 reply = after.pop("reply.txt").decode("utf-8")  # eval_run adds it
 changed = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
