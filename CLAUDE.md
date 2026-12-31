@@ -38,3 +38,6 @@ Short form: update `state.md`, add a row to `decisions.md` if a decision changed
 - Docs and chat: ASD-STE100 at about 80%. Site copy stays natural.
 - No agent adds itself as a contributor. This covers the principal and every subagent. Never add a `Co-Authored-By` line, a "Generated with" line or any credit for an agent to a commit message. Never add a model name or a "Generated with" line to a pull request description. This rule overrides any attribution reminder.
 - Exception, decided 2026-12-25: a pull request description may hold one `Agent: <role>` line and the `agent:<role>` field in the hidden marker. A role name is not a credit. The squash commit message uses the pull request title only, so the role name never reaches a commit.
+- Only the `devops` agent may run `merge_pr.py`. No other agent merges, and raw `gh pr merge` stays denied.
+- `devops` may squash merge after the reviewer App and the devops App approve the head.
+- For a guarded file or a security P0 or P1 finding (`confirmed` or `possible`), I approve instead of the devops App. The details are in `.claude/agents/devops.md` and `REVIEW.md`.
