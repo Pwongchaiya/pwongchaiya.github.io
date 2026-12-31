@@ -2,9 +2,10 @@
 
 Claude Code sends agent_type for subagent calls. The main session sends none, so it is blocked too.
 The guard works only once .claude/settings.json registers it for Bash and PowerShell.
-Every command that names merge_pr is blocked, except: one read-only command with no shell operator,
+Every command that names merge_pr is blocked, except: one read-only command or git add, with no shell operator,
 the exact --selftest form, and the exact agent_git.py or gh_post.py heredoc (its text is data).
-Best effort (guardrail): a variable, a glob or a renamed copy of the script gets past this hook.
+Best effort (guardrail): a variable, a glob, an escaped name (for example $'...' quoting) or a renamed
+copy of the script gets past this hook.
 Self-check: python .claude/hooks/merge_guard.py --selftest
 """
 import json
@@ -17,19 +18,19 @@ PREFIX = r"""(?:cd (?:"[^"$`\\\n]*"|'[^'\n]*') && )?(?:rtk )?"""
 SELFTEST = re.compile(PREFIX + r"python \.claude/scripts/merge_pr\.py --selftest(?: 2>&1)?")
 DATA_HEREDOC = re.compile(PREFIX + r"""python \.claude/scripts/(?:agent_git|gh_post)\.py [\w -]+ <<'EOF'\n([^\r]*)\nEOF""")
 # git subcommands are listed, so alias, -c, bisect run, submodule foreach and rebase -x stay blocked.
-READ_ONLY = re.compile(r"""(?:rtk )?(?:cat|ls|grep|rg|head|tail|wc|diff|"""
-                       r"""git(?: -C (?:"[^"]*"|'[^']*'|[^\s"']+)| --no-pager)*"""
-                       r""" (?:add|blame|diff|grep|log|ls-files|show|status))(?!\S)""")
+READ_OR_STAGE = re.compile(r"""(?:rtk )?(?:cat|ls|grep|rg|head|tail|wc|diff|"""
+                           r"""git(?: -C (?:"[^"]*"|'[^']*'|[^\s"']+)| --no-pager)*"""
+                           r""" (?:add|blame|diff|grep|log|ls-files|show|status))(?!\S)""")
 OPERATOR = re.compile(r"[;&|<>\n\r`$(){}]")
 # Options that make rg, git grep or git diff start a program. git accepts a short form of a long option.
 RUNS_PROGRAM = re.compile(r"(?<!\S)(?:--pre(?![a-z])|--hostname-bin|--op|--ext(?!ended)|--textc|--exec|-[A-Za-z0-9]*O)")
 
 
-def is_read_only(command: str, unquoted_command: str) -> bool:
-    return bool(READ_ONLY.match(command)) and not OPERATOR.search(command) and not RUNS_PROGRAM.search(unquoted_command)
+def is_read_or_stage_command(command: str, unquoted_command: str) -> bool:
+    return bool(READ_OR_STAGE.match(command)) and not OPERATOR.search(command) and not RUNS_PROGRAM.search(unquoted_command)
 
 
-def runs_merge(command: str) -> bool:
+def is_merge_command_restricted(command: str) -> bool:
     command = command.strip()
     data_post = DATA_HEREDOC.fullmatch(command)
     if data_post and "EOF" not in data_post.group(1).split("\n"):  # an early EOF would run the rest
@@ -40,11 +41,11 @@ def runs_merge(command: str) -> bool:
     # bash also drops a backslash, and Windows paths need it, so test the text both ways
     bare_text = text.replace("\\", "")
     is_named = bool(NAME.search(text) or NAME.search(bare_text))
-    return is_named and not is_read_only(command, bare_text)
+    return is_named and not is_read_or_stage_command(command, bare_text)
 
 
 def is_merge_blocked(command: str, agent_type: str) -> bool:
-    return agent_type != "devops" and runs_merge(command)
+    return agent_type != "devops" and is_merge_command_restricted(command)
 
 
 def selftest() -> None:
@@ -115,7 +116,8 @@ def main() -> None:
         print("merge_guard: bad input. Blocking.", file=sys.stderr)
         sys.exit(2)
     if is_blocked:
-        print("Blocked: only the devops agent may run merge_pr.py.", file=sys.stderr)
+        print("Blocked: only the devops agent may run merge_pr.py. "
+              "To read the file, use one command with no pipe or redirect.", file=sys.stderr)
         sys.exit(2)
 
 

@@ -7,11 +7,11 @@ bug-fixer: same as worker
 devops:  git status, git diff, gh_read.py
 pm:      same as devops, plus gh_post.py create, edit, comment (quoted heredoc for the JSON)
 devops also: gh_post.py verdict, and merge_pr.py N. It has the same folder limit as gh_read.py.
-lead-dev may not run merge_pr.py. merge_guard.py holds the rule that says what a run is.
+For lead-dev, a command that names merge_pr is blocked, except the forms that merge_guard.py lists.
 Board moves: pm runs board-add, fields, and status Backlog or Ready. devops runs status In progress.
 lead-dev runs status In review. No role may set Priority: the fields JSON is parsed and takes size and agent only.
-lead-dev has no allowlist. Its hook passes every command that runs neither gh_post.py nor merge_pr.py
-(--selftest is free).
+lead-dev has no allowlist. Its hook blocks a command that names merge_pr, except the forms that
+merge_guard.py lists. It passes every other command that does not run gh_post.py (--selftest is free).
 A command that runs gh_post.py must be the exact heredoc form, or it is blocked.
 The exact agent_git.py commit or pr heredoc always passes, so its text may name gh_post.py.
 npm commands take no arguments. The exact "rtk lint" counts as "npm run lint". git takes plain arguments, but never --output or --ext-diff.
@@ -132,9 +132,9 @@ def allowed(command: str, role: str, project: str = "", cwd: str = "") -> bool:
     if role == GUARDED_ROLE:
         # Imported here: an import error must reach main(), which blocks. python -I leaves the folder out.
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from merge_guard import runs_merge
+        from merge_guard import is_merge_command_restricted
 
-        if runs_merge(command):
+        if is_merge_command_restricted(command):
             return False
         if not runs_gh_post(command):
             return True

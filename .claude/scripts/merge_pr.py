@@ -1,7 +1,7 @@
 """Squash merge a clean PR as the machine account. For the devops agent. Fail closed (#62).
 
 usage: merge_pr.py N | --selftest
-.claude/hooks/merge_guard.py blocks every other caller, only once .claude/settings.json registers it.
+.claude/hooks/merge_guard.py blocks every other caller. It does so only once .claude/settings.json registers it.
 The conditions are those of ticket #62. Anything that cannot be read stops the script with no merge.
 The review, check, thread and branch rules come from .github/scripts/approve.py.
 The merge call names the checked head, so GitHub refuses it if a push came in between.
@@ -66,19 +66,19 @@ def has_guarded_change(call_api, pull_request):
     return any(pattern.fullmatch(path) for pattern in owned_patterns for path in changed_paths)
 
 
-def find_approval_refusal(reviews, head_sha, needs_owner):
+def find_approval_refusal(reviews, head_sha, is_owner_required):
     """Return why the reviews do not allow a merge, or None. Reviews are oldest first."""
     latest_decisions = {}
     for review in reviews:
         login = ((review.get("user") or {}).get("login") or "").lower()
         if review["state"] not in DECISIVE_STATES:
             continue
-        if login in (REVIEWER_APP.lower(), DEVOPS_APP.lower()) and review["state"] == "DISMISSED" and review["commit_id"] == head_sha:
-            return "an App approval on the head is dismissed"
+        if review["state"] == "DISMISSED" and review["commit_id"] == head_sha:
+            return "a review of the head is dismissed"
         latest_decisions[login] = (review["state"], review["commit_id"])
     if any(state == "CHANGES_REQUESTED" for state, _ in latest_decisions.values()):
         return "a review requests changes"
-    for login in (REVIEWER_APP, OWNER_LOGIN if needs_owner else DEVOPS_APP):
+    for login in (REVIEWER_APP, OWNER_LOGIN if is_owner_required else DEVOPS_APP):
         if latest_decisions.get(login.lower()) != ("APPROVED", head_sha):
             return f"no approval of the head by {login}"
     return None
@@ -97,17 +97,19 @@ def find_merge_refusal(call_api, pull_request, pr_number):
     if CREDIT.search(pull_request["title"]):
         return "the PR title holds an agent credit line"
     head_sha = pull_request["head"]["sha"]
-    review_pages = call_api(["--paginate", "--slurp", f"repos/{REPOSITORY}/pulls/{pr_number}/reviews"], "GH_TOKEN")
-    reviews = [review for page in review_pages for review in page]
     refusal = (approve.find_branch_refusal(call_api, pull_request)
                or approve.find_ci_refusal(call_api, pull_request)
-               or approve.find_thread_refusal(call_api, pull_request)
-               or approve.find_refusal(reviews, head_sha, pr_number))
+               or approve.find_thread_refusal(call_api, pull_request))
     if refusal:
         return refusal
+    is_guarded = has_guarded_change(call_api, pull_request)
+    # The last REST read, so a late FAILED verdict or dismissal counts.
+    review_pages = call_api(["--paginate", "--slurp", f"repos/{REPOSITORY}/pulls/{pr_number}/reviews"], "GH_TOKEN")
+    reviews = [review for page in review_pages for review in page]
     # An escalated or guarded PR needs the owner in place of the devops App, which never approves an escalated one.
-    needs_owner = approve.find_escalation_refusal(reviews) is not None or has_guarded_change(call_api, pull_request)
-    refusal = find_approval_refusal(reviews, head_sha, needs_owner)
+    is_owner_required = is_guarded or approve.find_escalation_refusal(reviews) is not None
+    refusal = (approve.find_refusal(reviews, head_sha, pr_number)
+               or find_approval_refusal(reviews, head_sha, is_owner_required))
     if refusal:
         return refusal
     # Read last, so it is the newest view of the PR.
@@ -166,10 +168,11 @@ def selftest():
                   "files": [[{"filename": "src/a.ts"}], [{"filename": "docs/package.json"}]], "file_count": 2,
                   "codeowners": codeowners, "merge_state": "CLEAN", "later_head": head_sha, "later_base": "main",
                   "merged": True, "failing_path": None, "title": "A title", **changes}
-        merge_requests = []
+        merge_requests, read_paths = [], []
 
         def call_fake_api(arguments, token_name, request_body=None):
             path = arguments[-1]
+            read_paths.append(path)
             if request_body:
                 assert arguments == ["-X", "PUT", f"repos/{REPOSITORY}/pulls/7/merge", "--input", "-"], arguments
                 merge_requests.append(json.loads(request_body))
@@ -177,6 +180,8 @@ def selftest():
             if arguments[0] == "graphql":
                 query = next(value for value in arguments if value.startswith("query=")).removeprefix("query=")
                 if query == STATE_QUERY:
+                    # A verdict posted during the other reads is seen only if the reviews come last.
+                    assert read_paths[-2].endswith("/reviews"), f"reviews are not the last read: {read_paths}"
                     return {"data": {"repository": {"pullRequest": {
                         "mergeStateStatus": github["merge_state"], "headRefOid": github["later_head"],
                         "baseRefName": github["later_base"]}}}}
@@ -263,7 +268,9 @@ def selftest():
                         with_path({"filename": "src/a.ts", "previous_filename": ".claude/a.py"}),
                         with_path({"filename": "Package.json"}), with_path({"filename": ".Claude/hooks/x.py"})],
         "6 escalation": [with_reviews(escalated, reviewer, devops), with_reviews(escalated, verdict, reviewer, devops)],
-        "7 dismissed": [with_reviews(verdict, reviewer, devops, make_review(DEVOPS_APP, "DISMISSED")),
+        "7 dismissed": [{**guarded, **with_reviews(verdict, reviewer, make_review(OWNER_LOGIN, "DISMISSED"), owner)},
+                        with_reviews(verdict, reviewer, devops, make_review("x", "DISMISSED")),
+                        with_reviews(verdict, reviewer, devops, make_review(DEVOPS_APP, "DISMISSED")),
                         with_reviews(verdict, make_review(REVIEWER_APP, "DISMISSED"), reviewer, devops)],
         "7 changes": [with_reviews(verdict, reviewer, devops, make_review("x", "CHANGES_REQUESTED", old_sha))],
         "7 merge state": [{"merge_state": state} for state in ("BLOCKED", "BEHIND", "UNSTABLE", "UNKNOWN", None)],
