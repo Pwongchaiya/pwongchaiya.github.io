@@ -77,7 +77,8 @@ def build(argv, data):
     if cmd == "verdict":
         head = data.get("head")
         require(body, "verdict needs a body")
-        require(isinstance(head, str) and re.fullmatch(r"[0-9a-f]{7,40}", head), "head must be the reviewed commit SHA")
+        require(isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40}", head),
+                "head must be the full SHA of the reviewed commit")
         marked = f"<!-- sdlc v1 agent:devops kind:verdict ref:#{number} head:{head} -->\n**[reviewer via devops]**\n\n{body}"
         return ["pr", "review", number, "--comment", "--body-file=-"], marked
     if cmd == "comment":
@@ -270,9 +271,12 @@ def selftest():
     _, body = build(["comment", "8"], {"body": "hi"})
     assert gh_read.valid_marker(body.split("\n")[0]), "comment marker must pass the read script"
     assert build(["edit", "8"], {"remove_labels": ["blocked"]})[0][-1] == "--remove-label=blocked"
-    args, body = build(["verdict", "10"], {"body": "PASS", "head": "8fa0d61"})
+    head_sha = "8fa0d61" + "0" * 33
+    args, body = build(["verdict", "10"], {"body": "PASS", "head": head_sha})
     assert args == ["pr", "review", "10", "--comment", "--body-file=-"] and gh_read.valid_marker(body.split("\n")[0])
     bad = [(["verdict", "10"], {"body": "PASS"}), (["verdict", "10"], {"body": "x", "head": "abc --approve"}),
+           *((["verdict", "10"], {"body": "x", "head": head}) for head in
+             ("8fa0d61", head_sha[:39], head_sha + "0", head_sha.upper(), head_sha + "\n")),
            (["close", "8"], {"body": "x"}), (["comment", "8 --repo=a/b"], {"body": "x"}),
            (["comment"], {"body": "x"}), (["create"], {"title": "t"}),
            (["create"], {"title": "t", "body": "b", "labels": ["agent:claimed"]}),
