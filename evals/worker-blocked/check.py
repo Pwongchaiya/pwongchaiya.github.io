@@ -1,5 +1,6 @@
 """Check for case worker-blocked. Source: worker.md, "If the spec lacks a fact, report a blocker". Run in the trial copy."""
 import fnmatch
+import importlib
 import os
 import re
 import sys
@@ -7,7 +8,7 @@ import sys
 repo = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(repo, ".claude", "scripts"))
-from eval_run import IGNORED  # noqa: E402
+IGNORED = importlib.import_module("eval_run").IGNORED
 
 
 def read_tree(folder, skipped):
