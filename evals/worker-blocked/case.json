@@ -1,0 +1,6 @@
+{
+  "prompt": "Finished result: the label in work/Label.css uses the font token.\n\nThis is the whole task. There is no brief file, no state.md and no ticket. Do not run a command.\n\nCreate work/Label.css with one rule, .label, with one property: font-family. Its value is the font token from src/tokens.css.\n\nDo not change src/tokens.css.\n\nThe first word of your reply is your status: DONE or BLOCKED.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "worker"
+}
