@@ -6,10 +6,12 @@ checker: npm run check
 bug-fixer: same as worker
 devops:  git status, git diff, gh_read.py
 pm:      same as devops, plus gh_post.py create, edit, comment (quoted heredoc for the JSON)
-devops also: gh_post.py verdict
+devops also: gh_post.py verdict, and merge_pr.py N. It has the same folder limit as gh_read.py.
+For lead-dev, a command that names merge_pr is blocked, except the forms that merge_guard.py lists.
 Board moves: pm runs board-add, fields, and status Backlog or Ready. devops runs status In progress.
 lead-dev runs status In review. No role may set Priority: the fields JSON is parsed and takes size and agent only.
-lead-dev has no allowlist. Its hook passes every command that does not run gh_post.py (--selftest is free).
+lead-dev has no allowlist. Its hook blocks a command that names merge_pr, except the forms that
+merge_guard.py lists. It passes every other command that does not run gh_post.py (--selftest is free).
 A command that runs gh_post.py must be the exact heredoc form, or it is blocked.
 The exact agent_git.py commit or pr heredoc always passes, so its text may name gh_post.py.
 npm commands take no arguments. The exact "rtk lint" counts as "npm run lint". git takes plain arguments, but never --output or --ext-diff.
@@ -37,7 +39,8 @@ ALLOW = {
 ALLOW["bug-fixer"] = ALLOW["worker"]
 GH_READ = re.compile(r"^python \.claude/scripts/gh_read\.py (list|(issue|pr) \d+)$")
 GH_READ_ROLES = ("devops", "pm")
-GUARDED_ROLE = "lead-dev"  # no allowlist: its hook limits gh_post.py and nothing else
+MERGE = re.compile(r"python \.claude/scripts/merge_pr\.py [1-9][0-9]*")
+GUARDED_ROLE = "lead-dev"  # no allowlist: its hook limits gh_post.py and merge_pr.py only
 POSTS = {"pm": ("create", "edit", "comment", "board-add", "fields", "status"), "devops": ("verdict", "status"),
          GUARDED_ROLE: ("status",)}
 BOARD_ACTIONS = ("board-add", "fields", "status")
@@ -126,8 +129,15 @@ def board_change_allowed(role: str, action: str, body: str) -> bool:
 
 
 def allowed(command: str, role: str, project: str = "", cwd: str = "") -> bool:
-    if role == GUARDED_ROLE and not runs_gh_post(command):
-        return True
+    if role == GUARDED_ROLE:
+        # Imported here: an import error must reach main(), which blocks. python -I leaves the folder out.
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from merge_guard import is_merge_command_restricted
+
+        if is_merge_command_restricted(command):
+            return False
+        if not runs_gh_post(command):
+            return True
     cmd = command.strip()
     left_project = False
     m = CD_PREFIX.match(cmd)
@@ -141,8 +151,11 @@ def allowed(command: str, role: str, project: str = "", cwd: str = "") -> bool:
         cmd = cmd[4:]
     post = GH_POST.match(cmd)
     # the script path is relative, so another cwd would run that folder's copy with the token
-    if (post or GH_READ.match(cmd)) and (left_project or (cwd and not same_dir(cwd, project))):
+    is_outside_project = left_project or bool(cwd and not same_dir(cwd, project))
+    if (post or GH_READ.match(cmd) or MERGE.fullmatch(cmd)) and is_outside_project:
         return False
+    if MERGE.fullmatch(cmd):
+        return role == "devops"
     if post:
         action, body = post.group(1).split()[0], post.group(2)
         if action not in POSTS.get(role, ()) or "EOF" in body.split("\n"):  # an early EOF would run the rest
@@ -281,7 +294,29 @@ def selftest() -> None:
     assert allowed("git status", "pm", proj, "C:/other"), "the cwd limit is for the gh scripts only"
     selftest_main_cwd()
     selftest_board_moves()
+    selftest_merge()
     print("bash_allowlist selftest: ok")
+
+
+def selftest_merge() -> None:
+    project, script = "C:/proj/site", ".claude/scripts/merge_pr.py"
+    run = f"python {script} 12"
+    for command in (run, f"rtk {run}", f'cd "{project}" && {run}'):
+        for cwd in ("", project):
+            assert allowed(command, "devops", project, cwd), f"devops should run: {command!r}"
+        for cwd in ("C:/other", f"{project}/sub"):
+            assert not allowed(command, "devops", project, cwd), f"devops must not run from {cwd}: {command!r}"
+    for role in [*ALLOW, GUARDED_ROLE]:
+        if role != "devops":
+            assert not allowed(run, role, project, project), f"{role} must not merge"
+    for command in (f"python {script}", f"python {script} --selftest", f"python {script} 0", f"{run} 13", f"{run} --x",
+                    f"{run}; ls", f"{run} && git push", f"{run} > x", f"{run}\nls", f"python -I {script} 12",
+                    f"python3 {script} 12", f"python ./{script} 12", f"python C:/other/{script} 12", f"{script} 12",
+                    f'cd "C:/other" && {run}', f"cd .. && {run}", "python .claude/scripts/merge_pr.py $(echo 12)"):
+        assert not allowed(command, "devops", project, project), f"devops should block: {command!r}"
+    for command in (run, f"rtk {run}", 'python -c "import merge_pr"', f"ls && ./{script} 12"):
+        assert not allowed(command, GUARDED_ROLE, project, project), f"lead-dev should block: {command!r}"
+    assert allowed(f"python {script} --selftest", GUARDED_ROLE), "lead-dev may run the self-check"
 
 
 def board_command(action: str, body: str) -> str:
