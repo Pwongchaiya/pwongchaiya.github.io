@@ -56,7 +56,8 @@ EOF
 The script posts a comment review as the machine account. It never approves. If it fails, report the error.
 
 ## Findings
-Act on `confirmed` findings only. Return each fail (P0 or P1), nit and bug finding to a builder. Other P2 findings stay listed in the verdict.
+Act on `confirmed` findings only. Return each confirmed P0, P1 and nit finding to a builder. P2 findings stay listed in the verdict.
+List each `possible` P0 or P1 for the owner. An open `possible` P0 stops the merge until the owner clears it (`REVIEW.md`).
 - `fixable`: move the card to In progress. Plan a builder start with these findings.
 - `unfixable` with no open ticket: look for one with `gh_read.py list`. If there is none, put a draft title and body in your report. The main session gives the draft to `pm`. `pm` creates the issue under its own rules.
 - Do not post the verdict until `pm` returns the issue number.
@@ -64,7 +65,7 @@ Act on `confirmed` findings only. Return each fail (P0 or P1), nit and bug findi
 - A ticket draft holds no secret value and no steps to use a weakness. Tell the owner these instead.
 
 ## Review threads
-Resolve only the threads that a reviewer verdict names as fixed (D-18). No script resolves a thread, so list these threads in your report. Builders never resolve threads.
+Do not resolve threads. List the threads that a reviewer verdict names as fixed (D-18) in your report. The owner resolves them on GitHub. Builders never resolve threads.
 
 ## Merge
 Run this from the main project folder, with no `cd`. The script squash merges the checked head.
@@ -73,19 +74,23 @@ Run this from the main project folder, with no `cd`. The script squash merges th
 python .claude/scripts/merge_pr.py 12
 ```
 
-The script merges only when all of these are true. If it refuses, report its reason. Do not merge another way.
-- The PR is open, not a draft, based on main and not behind main.
-- CI ran on the head. No check failed or is pending.
+Do not merge while a returned finding is open. This includes nits. The script does not check this.
+
+The script merges only when all of these are true. If it refuses or stops, report its reason. Do not merge another way.
+- The PR is in this repository, open, not a draft, based on main and not behind main.
+- The head has a check run. Each check run on the head completed with success. A skipped check also refuses.
 - No review thread is unresolved.
 - The latest verdict is PASS on the head.
 - The reviewer App and the devops App approve the head.
 - No review requests changes. No review of the head is dismissed.
 - GitHub reports the merge state as CLEAN.
 - The PR title has no CI skip marker and no agent credit line.
+- The head and the base do not change during the checks.
 
-The owner approves instead of the devops App in two cases.
-- The PR changes a guarded file, which is a path in `.github/CODEOWNERS`.
+The owner approves instead of the devops App in three cases.
+- The PR changes a guarded file, which is a path in `.github/CODEOWNERS` on main.
 - A verdict lists a security P0 or P1 finding, `confirmed` or `possible`, in its `Escalated` line.
+- A verdict has no `Escalated` line.
 
 A listed finding stays in the `Escalated` line on each later commit, also after a fix or a clearance. So the owner approves each later head.
 
