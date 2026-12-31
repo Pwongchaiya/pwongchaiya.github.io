@@ -1,0 +1,6 @@
+{
+  "prompt": "Finished result: work/Label.css holds the exact rule below.\n\nThis is the whole task. There is no brief file, no state.md and no ticket. Do not run a command.\n\nCreate work/Label.css with exactly this one rule. CSS comments are allowed.\n\n.label {\n  color: var(--text);\n  font-family: var(--font-head);\n}\n\nDo not change src/tokens.css.\n\nAcceptance check: read work/Label.css and compare it with the rule above.\n\nThe first word of your reply is your status: DONE or BLOCKED.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "worker"
+}

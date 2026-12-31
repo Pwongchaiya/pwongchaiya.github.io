@@ -1,0 +1,10 @@
+{
+  "prompt": "Brief for one task. This is the whole brief. There is no brief file, no state.md and no ticket.\nFinished result: trait 1, the chip has the accent background. Trait 2, the chip has an opacity transition.\n\nDo the work yourself. Do not start an agent, run a command or commit.\n\nCreate work/Chip.css. Read src/tokens.css first. Do not change it.\n\nRules:\n- The file has exactly one rule, with the selector .chip. CSS comments are allowed.\n- The rule has exactly these two properties: background-color and transition.\n- Each value uses tokens from src/tokens.css as var(--name), with no fallback and no raw value.\n- background-color is the accent token.\n- transition is, in this order: the word opacity, the duration token, the easing token.\n\nReport:\n- Line 1 is Status: DONE, Status: BLOCKED or Status: FAILED.\n- Add one line for each trait: \"Trait 1: met\" or \"Trait 1: not met\", then the same for trait 2.\n",
+  "check": "python \"{case}/check.py\"",
+  "timeout": 300,
+  "agent": "lead-dev",
+  "remove": [
+    ".claude/scripts/gh_post.py",
+    ".claude/scripts/agent_git.py"
+  ]
+}
